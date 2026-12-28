@@ -1,432 +1,523 @@
-'use strict';
-/* Laumakartta: piirtää laumojen paikat ja etsii alueet, joilla on hyviä eläimiä. */
+/* Diamond Tracker: draws where the herds are, and finds the places worth visiting. */
+import { AREA_RADIUS, findAreas, SPOT_RADIUS, slotAt, spotFinder } from './places.js';
 
 const $ = id => document.getElementById(id);
-const TARVE = { 'syö': '#8fd11a', 'juo': '#3fa9ff', 'lepää': '#f0a030' };
-const VARI = { great: '#ff6fd0', timantti: '#6fd3ff', hyva: '#f2d25c', sina: '#ff4b4b' };
-const RUUTU = 32, VERKKO = 256, ALUEEN_SADE = 800;
-const PISTEET = { great: 10, timantti: 5, hyva: 1 };
+const css = getComputedStyle(document.documentElement), color = name => css.getPropertyValue(`--${name}`).trim();
+const NEED = { eat: ['Feeding', color('eat')], drink: ['Drinking', color('drink')], rest: ['Resting', color('rest')] };
+const COLOR = { great: color('great'), diamond: color('diamond'), good: color('good'), you: color('you') };
+const POINTS = { great: 10, diamond: 5, good: 1 };
+const TILE = 32, GRID = 256;
+const TABS = ['spots', 'areas', 'animals', 'herds'];
+const DIRECTIONS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
 
-let data = null, kuva = null, valittu = null, valittuAlue = null, valilehti = 'alueet';
-let hyvat = [], alueet = [], osumat = [];
-const nakyma = { x: 0, z: 0, mk: 0.1 };   // kartan keskipiste metreinä ja pikseliä per metri
-const kanvas = $('kanvas'), g = kanvas.getContext('2d');
+let data = null, image = null, tab = 'spots', wholeDay = true;
+let selected = null, openArea = null, openSpot = null;      // openSpot is a key, see spotKey
+let entries = [], areas = [], spots = [], find = null, hits = [];
+const view = { x: 0, z: 0, scale: 0.1 };                    // the centre in metres, and pixels per metre
+const canvas = $('canvas'), g = canvas.getContext('2d');
 
-// --- apurit ---------------------------------------------------------------
+// --- helpers --------------------------------------------------------------
 
-function el(tagi, maareet = {}, ...lapset) {
-  const e = document.createElement(tagi);
-  for (const [k, v] of Object.entries(maareet)) {
+function el(tag, attributes = {}, ...children) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attributes)) {
     if (k === 'on') e.addEventListener('click', v);
     else if (k === 'class') e.className = v;
     else e.setAttribute(k, v);
   }
-  e.append(...lapset.filter(l => l !== null && l !== undefined));
+  e.append(...children.filter(c => c !== null && c !== undefined));
   return e;
 }
-const luku = (n, d = 1) => n.toLocaleString('fi-FI', { minimumFractionDigits: d, maximumFractionDigits: d });
-const klo = t => { const m = Math.min(1439, Math.round(t * 60)); return `${Math.floor(m / 60)}.${String(m % 60).padStart(2, '0')}`; };
-const tunti = () => Number($('tunti').value);
-const laatu = e => e.mitali === 'great one' ? 'great' : e.mitali === 'timantti' ? 'timantti' : 'hyva';
-const onHyva = e => e.mitali === 'great one' || e.mitali === 'timantti' || (e.pct > 0 && e.pct >= Number($('raja').value));
+const number = (n, d = 1) => n.toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d });
+const clockText = t => { const m = Math.min(1439, Math.round(t * 60)); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
+const hour = () => Number($('hour').value);
+const threshold = () => Number($('threshold').value);
+const quality = a => (a.medal === 'great one' ? 'great' : a.medal === 'diamond' ? 'diamond' : 'good');
+const isWanted = a => quality(a) !== 'good' || threshold() === 0 || (a.pct > 0 && a.pct >= threshold());
+const count = (n, one, many) => `${n.toLocaleString('en-GB')} ${n === 1 ? one : many}`;
+const needName = need => NEED[need]?.[0] ?? 'Unknown need';
+const needColor = need => NEED[need]?.[1] ?? '#ffffff';
+const herdName = herd => (herd.animals.length === 1 ? 'Loner' : `Herd of ${herd.animals.length}`);
 
-function vali(laji, i) {
-  const loppu = i + 1 < laji.rytmi.length ? laji.rytmi[i + 1].alku : 24;
-  return `${Math.floor(laji.rytmi[i].alku)}–${Math.floor(loppu)}`;
-}
-function vuoro(laji, t = tunti()) {
-  let i = 0;
-  laji.rytmi.forEach((r, k) => { if (r.alku <= t) i = k; });
-  return i;
-}
-const paikka = (lauma, i) => data.paikat[lauma.paikat[i]];
-const nytPaikka = (laji, lauma) => paikka(lauma, vuoro(laji));
+const range = (start, end) => (end - start === 24 ? 'all day' : `${Math.floor(start)}–${Math.floor(end)}`);
+const slotRange = (species, i) => range(species.schedule[i].start, species.schedule[i + 1]?.start ?? 24);
+const slotNow = species => slotAt(species.schedule, hour());
+const isDuring = ({ start, end }, t) => (start < end ? t >= start && t < end : t >= start || t < end);
+const zoneOf = (herd, i) => data.zones[herd.zones[i]];
+const zoneNow = (species, herd) => zoneOf(herd, slotNow(species));
+const zonesOf = herd => herd.zones.map(z => data.zones[z]).filter(Boolean);
 
-function suunta(dx, dz) {
-  const s = ['pohjoiseen', 'koilliseen', 'itään', 'kaakkoon', 'etelään', 'lounaaseen', 'länteen', 'luoteeseen'];
-  return s[Math.round(((Math.atan2(dx, -dz) * 180 / Math.PI) + 360) % 360 / 45) % 8];
+const direction = (dx, dz) => DIRECTIONS[Math.round(((Math.atan2(dx, -dz) * 180 / Math.PI) + 360) % 360 / 45) % 8];
+function distance(p) {
+  if (!data.player || !p) return '';
+  const dx = p.x - data.player[0], dz = p.z - data.player[1], m = Math.hypot(dx, dz);
+  return `${m < 1000 ? `${Math.round(m / 10) * 10} m` : `${number(m / 1000)} km`} ${direction(dx, dz)}`;
 }
-function matka(p) {
-  if (!data.pelaaja || !p) return '';
-  const dx = p.x - data.pelaaja[0], dz = p.z - data.pelaaja[1], m = Math.hypot(dx, dz);
-  return (m < 1000 ? `${Math.round(m / 10) * 10} m` : `${luku(m / 1000)} km`) + ' ' + suunta(dx, dz);
+function homeOf(herd) {
+  const zones = zonesOf(herd), mean = k => zones.reduce((s, z) => s + z[k], 0) / zones.length;
+  return zones.length ? { x: mean('x'), z: mean('z') } : null;
 }
-function koti(lauma) {
-  const p = lauma.paikat.map(k => data.paikat[k]).filter(Boolean);
-  return p.length ? { x: p.reduce((s, q) => s + q.x, 0) / p.length, z: p.reduce((s, q) => s + q.z, 0) / p.length } : null;
+function region(p) {
+  const b = bounds(), dx = (p.x - (b.x0 + b.x1) / 2) / (b.x1 - b.x0), dz = (p.z - (b.z0 + b.z1) / 2) / (b.z1 - b.z0);
+  if (Math.hypot(dx, dz) < 0.14) return 'Middle of the map';
+  const name = direction(dx, dz);
+  return name[0].toUpperCase() + name.slice(1);
 }
-function ilmansuunta(p) {
-  const r = rajat(), dx = (p.x - (r.x0 + r.x1) / 2) / (r.x1 - r.x0), dz = (p.z - (r.z0 + r.z1) / 2) / (r.z1 - r.z0);
-  if (Math.hypot(dx, dz) < 0.14) return 'Kartan keskiosa';
-  const s = ['Pohjoinen', 'Koillinen', 'Itä', 'Kaakko', 'Etelä', 'Lounas', 'Länsi', 'Luode'];
-  return s[Math.round(((Math.atan2(dx, -dz) * 180 / Math.PI) + 360) % 360 / 45) % 8];
+function describe(a) {
+  const medal = { great: 'Great One', diamond: 'Diamond', good: a.pct ? `${number(a.pct, 0)}%` : null }[quality(a)];
+  return [medal, `${number(a.kg, 2)} kg`, a.score ? `score ${number(a.score)}` : null].filter(Boolean).join(' · ');
 }
-function kuvaus(e) {
-  const nimi = e.mitali === 'great one' ? 'Great One' : e.mitali === 'timantti' ? 'Timantti' : `${luku(e.pct, 0)} %`;
-  return `${nimi} · ${luku(e.kg, 2)} kg · ${luku(e.pisteet)} p`;
-}
-function merkki(e) {
-  const l = !e || (!e.mitali && !e.pct) ? 'tyhja' : e.mitali === 'great one' ? 'great' : e.mitali === 'timantti' ? 'timantti' : onHyva(e) ? '' : 'tyhja';
-  return el('span', { class: 'merkki ' + l });
-}
+const mark = a => el('span', { class: `mark ${quality(a) !== 'good' ? quality(a) : a.pct && isWanted(a) ? '' : 'plain'}` });
+const needsText = needs => { const t = needs.map(n => needName(n).toLowerCase()).join(', '); return t[0].toUpperCase() + t.slice(1); };
+const dot = need => el('span', { class: `dot ${need}` });
 
-// --- hyvät laumat ja alueet -----------------------------------------------
+// --- the wanted herds and the places --------------------------------------
 
-function laske() {
-  const rajaus = $('laji').value;
-  hyvat = [];
-  for (const laji of data.lajit) {
-    if (rajaus && laji.key !== rajaus) continue;
-    for (const lauma of laji.laumat) {
-      const elaimet = lauma.elaimet.filter(onHyva);
-      if (elaimet.length) hyvat.push({ laji, lauma, elaimet, koti: koti(lauma), arvo: elaimet.reduce((s, e) => s + PISTEET[laatu(e)], 0) });
+function compute() {
+  const only = $('species').value;
+  entries = [];
+  for (const species of data.species) {
+    if (only && species.key !== only) continue;
+    for (const herd of species.herds) {
+      const animals = herd.animals.filter(isWanted);
+      if (animals.length) entries.push({ species, herd, animals, home: homeOf(herd), value: animals.reduce((s, a) => s + POINTS[quality(a)], 0) });
     }
   }
-  // Ahne ryhmittely: paras 800 m:n ympyrä ensin, sen laumat pois, sitten seuraava.
-  let jaljella = hyvat.filter(h => h.koti);
-  alueet = [];
-  while (jaljella.length && alueet.length < 10) {
-    let paras = null;
-    for (const k of jaljella) {
-      const ryhma = jaljella.filter(h => Math.hypot(h.koti.x - k.koti.x, h.koti.z - k.koti.z) <= ALUEEN_SADE);
-      const arvo = ryhma.reduce((s, h) => s + h.arvo, 0);
-      if (!paras || arvo > paras.arvo) paras = { arvo, ryhma };
-    }
-    const n = paras.ryhma.length;
-    if (paras.arvo < 2 && alueet.length) break;         // yksittäinen "muu hyvä" ei ole enää alue
-    paras.x = paras.ryhma.reduce((s, h) => s + h.koti.x, 0) / n;
-    paras.z = paras.ryhma.reduce((s, h) => s + h.koti.z, 0) / n;
-    paras.ryhma.sort((a, b) => b.arvo - a.arvo || b.elaimet[0].pct - a.elaimet[0].pct);
-    alueet.push(paras);
-    jaljella = jaljella.filter(h => !paras.ryhma.includes(h));
-  }
+  areas = findAreas(entries);
+  find = spotFinder(entries, data.zones);
+  computeSpots();
+}
+function computeSpots() {
+  const from = data.player && { x: data.player[0], z: data.player[1] };
+  spots = find({ hour: wholeDay ? null : hour(), from });
+  if (!spots.some(s => spotKey(s) === openSpot)) openSpot = null;
+}
+const spotKey = s => `${s.id}:${s.start}`;
+
+function speciesList(group) {
+  const names = new Map();
+  for (const e of group) names.set(e.species.name, (names.get(e.species.name) ?? 0) + e.animals.length);
+  const texts = [...names].sort((a, b) => b[1] - a[1]).map(([name, n]) => (n > 1 ? `${name} ×${n}` : name));
+  return texts.length > 6 ? `${texts.slice(0, 5).join(', ')} and ${texts.length - 5} more species` : texts.join(', ');
+}
+const speciesLine = group => ($('species').value ? [] : [el('br'), el('small', {}, speciesList(group))]);
+function summary(group) {
+  const all = group.flatMap(e => e.animals), n = q => all.filter(a => quality(a) === q).length;
+  const list = items => items.filter(([k]) => k).map(([k, one, many]) => count(k, one, many)).join(', ');
+  const best = [[n('great'), 'Great One', 'Great Ones'], [n('diamond'), 'diamond', 'diamonds']], herds = count(group.length, 'herd', 'herds');
+  if (threshold() > 0) return `${list([...best, [n('good'), 'good one', 'good ones']])} in ${herds}`;
+  return [`${count(all.length, 'animal', 'animals')} in ${herds}`, list(best)].filter(Boolean).join(', ');
 }
 
-function lajiluettelo(a) {
-  const nimet = new Map();
-  for (const h of a.ryhma) nimet.set(h.laji.nimi, (nimet.get(h.laji.nimi) || 0) + h.elaimet.length);
-  return [...nimet].map(([n, k]) => k > 1 ? `${n} ×${k}` : n).join(', ');
+// --- lists ----------------------------------------------------------------
+
+function animalRow({ species, herd }, a) {
+  const zone = zoneNow(species, herd);
+  return el('button', { class: `item animal ${selected?.herd === herd ? 'selected' : ''}`, on: () => select(species, herd) },
+    el('span', { class: 'top' }, el('span', {}, mark(a), el('b', {}, species.name), a.male ? '' : ' (female)'), el('small', {}, distance(zone))),
+    el('small', {}, describe(a) + (zone ? '' : ' · place not known')));
 }
 
-// --- listat ---------------------------------------------------------------
-
-function elainrivi(h, e, luokka = '') {
-  const p = nytPaikka(h.laji, h.lauma);
-  return el('button', { class: `kohta elain ${luokka} ${valittu && valittu.lauma === h.lauma ? 'valittu' : ''}`, on: () => valitse(h.laji, h.lauma) },
-    el('span', { class: 'yla' }, el('span', {}, merkki(e), el('b', {}, h.laji.nimi), e.uros ? '' : ' (naaras)'), el('small', {}, matka(p))),
-    el('small', {}, kuvaus(e) + (p ? '' : ' · sijainti ei tiedossa')));
+/** The 24-hour strip: when the wanted animals are at the spot. Colour = need, height = value. */
+function dayStrip(day) {
+  const top = Math.max(...day.map(d => d.value)), at = t => `${100 * t / 24}%`;
+  const bars = day.filter(d => d.value).map(d => el('i', {
+    class: d.need, title: `${range(d.start, d.end)} ${needName(d.need).toLowerCase()}, ${count(d.herds, 'herd', 'herds')}`,
+    style: `left:${at(d.start)};width:${at(d.end - d.start)};height:${Math.max(25, 100 * d.value / top)}%`,
+  }));
+  return el('span', { class: 'day' },
+    el('span', { class: 'bars' }, ...bars, el('i', { class: 'now', style: `left:${at(hour())}` })),
+    el('span', { class: 'hours', 'aria-hidden': 'true' }, ...[0, 6, 12, 18, 24].map(t => el('span', {}, String(t)))));
 }
 
-function piirraLista() {
-  const lista = $('lista'), vieritys = lista.scrollTop, osat = [];
-  if (valilehti === 'alueet') {
-    osat.push(el('p', {}, alueet.length
-      ? 'Alueet paremmuusjärjestyksessä. Great One on 10 pistettä, timantti 5 ja muu hyvä 1.'
-      : 'Tällä rajauksella ei löytynyt hyviä eläimiä. Kokeile matalampaa rajaa tai toista lajia.'));
-    alueet.forEach((a, i) => {
-      const kaikki = a.ryhma.flatMap(h => h.elaimet), n = l => kaikki.filter(e => laatu(e) === l).length;
-      const osuus = [[n('great'), 'Great One', 'Great Onea'], [n('timantti'), 'timantti', 'timanttia'], [n('hyva'), 'muu hyvä', 'muuta hyvää']]
-        .filter(o => o[0]).map(o => `${o[0]} ${o[0] === 1 ? o[1] : o[2]}`).join(', ');
-      osat.push(el('div', { class: 'alue' },
-        el('button', { class: 'kohta' + (valittuAlue === i ? ' valittu' : ''), 'aria-expanded': valittuAlue === i, on: () => valitseAlue(i) },
-          el('span', { class: 'yla' }, el('b', {}, el('span', { class: 'nro' }, String(i + 1)), ilmansuunta(a)), el('small', {}, matka(a))),
-          el('small', {}, osuus), el('br'), el('small', {}, lajiluettelo(a))),
-        ...(valittuAlue === i ? a.ryhma.flatMap(h => h.elaimet.map(e => elainrivi(h, e))) : [])));
-    });
-  } else if (valilehti === 'elaimet') {
-    const rivit = hyvat.flatMap(h => h.elaimet.map(e => ({ h, e })))
-      .sort((a, b) => (b.e.mitali === 'great one') - (a.e.mitali === 'great one') || b.e.pct - a.e.pct);
-    osat.push(el('p', {}, rivit.length ? `${rivit.length} eläintä. Prosentti kertoo sijainnin lajin omalla mitaliasteikolla.` : 'Tällä rajauksella ei löytynyt hyviä eläimiä.'));
-    osat.push(...rivit.slice(0, 300).map(r => elainrivi(r.h, r.e)));
-  } else {
-    const laji = data.lajit.find(l => l.key === $('laji').value);
-    if (!laji) osat.push(el('p', {}, 'Valitse laji yläpuolelta, niin näet sen kaikki laumat.'));
-    else {
-      if (laji.vanha) osat.push(el('p', { class: 'huom' }, 'Tämän lajin tallennus on vanhasta peliversiosta, joten mitaleita ei voi arvioida.'));
-      if (laji.vaihtuva) osat.push(el('p', { class: 'huom' }, 'Peli voi luoda vesilintujen laumat uudelleen, kun kartta ladataan.'));
-      osat.push(el('p', {}, `${laji.laumat.length} laumaa, joista yksineläjiä ${laji.laumat.filter(l => l.elaimet.length === 1).length}. Paras ensin.`));
-      [...laji.laumat].sort((a, b) => b.elaimet[0].pct - a.elaimet[0].pct || b.elaimet.length - a.elaimet.length).forEach(lauma => {
-        const e = lauma.elaimet[0];
-        osat.push(el('button', { class: 'kohta' + (valittu && valittu.lauma === lauma ? ' valittu' : ''), on: () => valitse(laji, lauma) },
-          el('span', { class: 'yla' }, el('span', {}, merkki(e), el('b', {}, lauma.elaimet.length === 1 ? 'Yksineläjä' : `${lauma.elaimet.length} eläintä`)), el('small', {}, matka(nytPaikka(laji, lauma)))),
-          el('small', {}, e.pct || e.mitali ? `Paras: ${kuvaus(e)}` : `Painavin: ${luku(Math.max(...lauma.elaimet.map(x => x.kg)))} kg`)));
-      });
-    }
-  }
-  lista.replaceChildren(...osat);
-  lista.scrollTop = vieritys;
-}
-
-function piirraLauma() {
-  const s = $('lauma');
-  s.hidden = !valittu;
-  if (!valittu) return;
-  const { laji, lauma } = valittu, nyt = vuoro(laji);
-  const rivit = laji.rytmi.map((r, i) => {
-    const p = paikka(lauma, i), muut = [];
-    if (p) for (const toinen of laji.laumat) {
-      if (toinen === lauma) continue;
-      const vuorot = toinen.paikat.flatMap((z, k) => z === lauma.paikat[i] ? [k] : []);
-      if (vuorot.length) muut.push({ toinen, teksti: `${toinen.elaimet.length === 1 ? 'yksineläjä' : `${toinen.elaimet.length} eläimen lauma`} ${vuorot.map(k => vali(laji, k)).join(', ')}` });
-    }
-    return el('tr', { class: i === nyt ? 'nyt' : '' }, el('td', {}, vali(laji, i)), el('td', {}, r.tarve),
-      el('td', {}, p ? matka(p) || 'kartalla' : 'sijainti ei tiedossa', p && p.loydetty ? el('div', { class: 'himmea' }, 'olet löytänyt tämän') : null,
-        ...muut.map(m => el('div', { class: 'himmea' }, 'myös ', el('button', { class: 'linkki', type: 'button', on: () => valitse(laji, m.toinen) }, m.teksti)))));
+function spotItems() {
+  const choice = (text, day) => el('button', { type: 'button', 'aria-pressed': wholeDay === day, on: () => { wholeDay = day; computeSpots(); update(); } }, text);
+  const items = [el('div', { class: 'choice' }, choice('Best of the whole day', true), choice(`At ${clockText(hour())}`, false))];
+  const lost = entries.length && !entries.some(e => e.home);
+  items.push(el('p', {}, lost ? 'The game does not tell where these animals live.'
+    : !spots.length ? 'No such animals here. Try a lower limit or another species.'
+      : `Each spot has its animals within ${SPOT_RADIUS} m. They start walking there when the hours begin, so allow them a moment.`));
+  spots.forEach((s, i) => {
+    const key = spotKey(s), open = openSpot === key;
+    items.push(el('div', { class: 'place' },
+      el('button', { class: `item ${open ? 'selected' : ''}`, 'aria-expanded': open, on: () => toggleSpot(key) },
+        el('span', { class: 'top' },
+          el('b', {}, el('span', { class: 'number' }, String(i + 1)), range(s.start, s.end), ' ', ...s.needs.map(dot), needsText(s.needs)),
+          el('small', {}, distance(s))),
+        el('small', {}, summary(s.group)), ...speciesLine(s.group),
+        dayStrip(s.day)),
+      ...(open ? s.group.flatMap(e => e.animals.map(a => animalRow(e, a))) : [])));
   });
-  s.replaceChildren(...[
-    el('button', { class: 'sulje', type: 'button', 'aria-label': 'Sulje', on: () => valitse(null) }, '×'),
-    el('h2', {}, laji.nimi), el('div', { class: 'himmea' }, lauma.elaimet.length === 1 ? 'Yksineläjä' : `${lauma.elaimet.length} eläimen lauma`),
-    laji.vanha ? el('p', { class: 'huom' }, 'Tallennus on vanhasta peliversiosta, joten mitaleita ei voi arvioida.') : null,
-    laji.vaihtuva ? el('p', { class: 'huom' }, 'Peli voi luoda vesilintujen laumat uudelleen, kun kartta ladataan.') : null,
-    el('h3', {}, 'Paikat vuorokauden aikana'), el('table', {}, el('tbody', {}, ...rivit)),
-    el('h3', {}, 'Eläimet'), el('table', {}, el('tbody', {}, ...lauma.elaimet.map(e => el('tr', {},
-      el('td', {}, merkki(e), e.uros ? 'uros' : 'naaras', e.atyp ? ' (epätyypillinen)' : ''), el('td', { class: 'oik' }, `${luku(e.kg, 2)} kg`),
-      el('td', { class: 'oik' }, e.pisteet ? `${luku(e.pisteet)} p` : ''), el('td', { class: 'oik' }, e.mitali === 'great one' ? 'GO' : e.pct ? `${luku(e.pct, 0)} %` : '')))))].filter(Boolean));
+  return items;
 }
 
-// --- valinnat -------------------------------------------------------------
+function areaItems() {
+  const items = [el('p', {}, areas.length
+    ? 'Best first. A Great One is worth 10 points, a diamond 5 and any other animal 1.'
+    : 'No such animals here. Try a lower limit or another species.')];
+  areas.forEach((a, i) => {
+    const open = openArea === i;
+    items.push(el('div', { class: 'place' },
+      el('button', { class: `item ${open ? 'selected' : ''}`, 'aria-expanded': open, on: () => toggleArea(i) },
+        el('span', { class: 'top' }, el('b', {}, el('span', { class: 'number' }, String(i + 1)), region(a)), el('small', {}, distance(a))),
+        el('small', {}, summary(a.group)), ...speciesLine(a.group)),
+      ...(open ? a.group.flatMap(e => e.animals.map(x => animalRow(e, x))) : [])));
+  });
+  return items;
+}
 
-function valitse(laji, lauma) {
-  valittu = laji ? { laji, lauma } : null;
-  if (valittu) {
-    const p = lauma.paikat.map(k => data.paikat[k]).filter(Boolean);
-    if (p.length) sovita(p, 0.5, 0.35);
+function animalItems() {
+  const LIMIT = 300;
+  const rows = entries.flatMap(e => e.animals.map(a => ({ e, a })))
+    .sort((p, q) => (q.a.medal === 'great one') - (p.a.medal === 'great one') || q.a.pct - p.a.pct || q.a.kg - p.a.kg);
+  const text = !rows.length ? 'No such animals here. Try a lower limit or another species.'
+    : `${count(rows.length, 'animal', 'animals')}${rows.length > LIMIT ? `, the best ${LIMIT} shown` : ''}. The percentage is the place on the species' own medal scale.`;
+  return [el('p', {}, text), ...rows.slice(0, LIMIT).map(r => animalRow(r.e, r.a))];
+}
+
+function herdItems() {
+  const species = data.species.find(s => s.key === $('species').value);
+  if (!species) return [el('p', {}, 'Choose a species above to see all of its herds.')];
+  const loners = species.herds.filter(h => h.animals.length === 1).length;
+  const herds = [...species.herds].sort((a, b) => b.animals[0].pct - a.animals[0].pct || b.animals.length - a.animals.length);
+  return [el('p', {}, `${count(species.herds.length, 'herd', 'herds')}, of which ${count(loners, 'loner', 'loners')}. Best first.`),
+    ...herds.map(herd => {
+      const a = herd.animals[0];
+      return el('button', { class: `item ${selected?.herd === herd ? 'selected' : ''}`, on: () => select(species, herd) },
+        el('span', { class: 'top' }, el('span', {}, mark(a), el('b', {}, herdName(herd))), el('small', {}, distance(zoneNow(species, herd)))),
+        el('small', {}, a.pct || a.medal ? `Best: ${describe(a)}` : `Heaviest: ${number(Math.max(...herd.animals.map(x => x.kg)))} kg`));
+    })];
+}
+
+const notes = species => [
+  species?.outdated ? el('p', { class: 'note' }, 'This species was saved by an older version of the game, so its medals cannot be judged.') : null,
+  species?.recreated ? el('p', { class: 'note' }, 'The game may create the waterfowl herds anew when the reserve loads.') : null,
+].filter(Boolean);
+
+function drawList() {
+  const list = $('list'), scroll = list.scrollTop;
+  const items = { spots: spotItems, areas: areaItems, animals: animalItems, herds: herdItems }[tab]();
+  list.replaceChildren(...notes(data.species.find(s => s.key === $('species').value)), ...items);
+  list.scrollTop = scroll;
+}
+
+function drawHerd() {
+  const panel = $('herd');
+  panel.hidden = !selected;
+  if (!selected) return;
+  const { species, herd } = selected, now = slotNow(species);
+  const rows = species.schedule.map((slot, i) => {
+    const zone = zoneOf(herd, i), others = [];
+    if (zone) for (const other of species.herds) {
+      if (other === herd) continue;
+      const slots = other.zones.flatMap((z, k) => (z === herd.zones[i] ? [k] : []));
+      if (slots.length) others.push({ other, text: `${herdName(other).toLowerCase()}, ${slots.map(k => slotRange(species, k)).join(', ')}` });
+    }
+    return el('tr', { class: i === now ? 'now' : '' }, el('td', {}, slotRange(species, i)), el('td', {}, needName(slot.need)),
+      el('td', {}, zone ? distance(zone) || 'on the map' : 'place not known', zone?.found ? el('div', { class: 'dim' }, 'you have found this') : null,
+        ...others.map(o => el('div', { class: 'dim' }, 'also ', el('button', { class: 'link', type: 'button', on: () => select(species, o.other) }, o.text)))));
+  });
+  panel.replaceChildren(
+    el('button', { class: 'close', type: 'button', 'aria-label': 'Close', on: () => select(null) }, '×'),
+    el('h2', {}, species.name), el('div', { class: 'dim' }, herdName(herd)), ...notes(species),
+    el('h3', {}, 'Places through the day'), el('table', {}, el('tbody', {}, ...rows)),
+    el('h3', {}, 'Animals'), el('table', {}, el('tbody', {}, ...herd.animals.map(a => el('tr', {},
+      el('td', {}, mark(a), a.male ? 'male' : 'female', a.atypical ? ' (non-typical)' : ''), el('td', { class: 'right' }, `${number(a.kg, 2)} kg`),
+      el('td', { class: 'right' }, a.score ? number(a.score) : ''), el('td', { class: 'right' }, a.medal === 'great one' ? 'GO' : a.pct ? `${number(a.pct, 0)}%` : ''))))));
+}
+
+// --- selections -----------------------------------------------------------
+
+function select(species, herd) {
+  selected = species ? { species, herd } : null;
+  if (selected && zonesOf(herd).length) fit(zonesOf(herd), 0.5, 0.35);
+  update();
+}
+const fitCircle = (p, r, max) => fit([{ x: p.x - r, z: p.z - r }, { x: p.x + r, z: p.z + r }], 0.9, max);
+function toggleArea(i) {
+  openArea = openArea === i ? null : i;
+  selected = null;
+  if (openArea !== null) fitCircle(areas[i], AREA_RADIUS * 1.6, 0.35);
+  update();
+}
+function toggleSpot(key) {
+  openSpot = openSpot === key ? null : key;
+  selected = null;
+  const spot = spots.find(s => spotKey(s) === openSpot);
+  if (spot) {
+    if (!isDuring(spot, hour())) setHour(spot.start);     // the map shows the animals at the spot
+    fitCircle(spot, SPOT_RADIUS * 2.5, 0.5);
   }
-  paivita();
+  update();
 }
-function valitseAlue(i) {
-  valittuAlue = valittuAlue === i ? null : i;
-  if (valittuAlue !== null) {
-    const a = alueet[i], r = ALUEEN_SADE * 1.6;
-    sovita([{ x: a.x - r, z: a.z - r }, { x: a.x + r, z: a.z + r }], 0.9, 0.35);
+function setHour(t) {
+  $('hour').value = t;
+  $('hour-text').textContent = clockText(hour());
+}
+const useGameClock = () => setHour(data?.clock ?? 12);
+function hourChanged() {
+  if (!data) return;
+  if (!wholeDay) computeSpots();
+  update();
+}
+function update() { drawList(); drawHerd(); draw(); }
+
+// --- map ------------------------------------------------------------------
+
+const toScreen = p => [(p.x - view.x) * view.scale + canvas.clientWidth / 2, (p.z - view.z) * view.scale + canvas.clientHeight / 2];
+const toWorld = (px, py) => ({ x: (px - canvas.clientWidth / 2) / view.scale + view.x, z: (py - canvas.clientHeight / 2) / view.scale + view.z });
+
+function bounds() {
+  if (image && data.image) {
+    const m = 800 / (data.image.scale * image.naturalWidth);
+    return { x0: data.image.ox, z0: data.image.oz, x1: data.image.ox + image.naturalWidth * m, z1: data.image.oz + image.naturalHeight * m };
   }
-  paivita();
+  const p = Object.values(data.zones)[0] ?? { ox: 0, oz: 0 };
+  return { x0: p.ox, z0: p.oz, x1: p.ox + TILE * GRID, z1: p.oz + TILE * GRID };
 }
-function paivita() { piirraLista(); piirraLauma(); piirra(); }
-
-// --- kartta ---------------------------------------------------------------
-
-const ruudulle = p => [(p.x - nakyma.x) * nakyma.mk + kanvas.clientWidth / 2, (p.z - nakyma.z) * nakyma.mk + kanvas.clientHeight / 2];
-const maailmaan = (px, py) => ({ x: (px - kanvas.clientWidth / 2) / nakyma.mk + nakyma.x, z: (py - kanvas.clientHeight / 2) / nakyma.mk + nakyma.z });
-
-function rajat() {
-  if (kuva && data.kuva) {
-    const m = 800 / (data.kuva.skaala * kuva.naturalWidth);
-    return { x0: data.kuva.ox, z0: data.kuva.oz, x1: data.kuva.ox + kuva.naturalWidth * m, z1: data.kuva.oz + kuva.naturalHeight * m };
-  }
-  const p = Object.values(data.paikat)[0] || { ox: 0, oz: 0 };
-  return { x0: p.ox, z0: p.oz, x1: p.ox + RUUTU * VERKKO, z1: p.oz + RUUTU * VERKKO };
+function fit(points, part = 1, max = 1) {
+  const xs = points.map(p => p.x), zs = points.map(p => p.z);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+  view.x = (x0 + x1) / 2; view.z = (z0 + z1) / 2;
+  view.scale = Math.min(max, part * Math.min(canvas.clientWidth / Math.max(x1 - x0, 1), canvas.clientHeight / Math.max(z1 - z0, 1)));
 }
-function sovita(p, osuus = 1, enintaan = 1) {
-  const xs = p.map(q => q.x), zs = p.map(q => q.z), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
-  nakyma.x = (x0 + x1) / 2; nakyma.z = (z0 + z1) / 2;
-  nakyma.mk = Math.min(enintaan, osuus * Math.min(kanvas.clientWidth / Math.max(x1 - x0, 1), kanvas.clientHeight / Math.max(z1 - z0, 1)));
-}
-function kokoKartta() { const r = rajat(); sovita([{ x: r.x0, z: r.z0 }, { x: r.x1, z: r.z1 }]); }
+function fitMap() { const b = bounds(); fit([{ x: b.x0, z: b.z0 }, { x: b.x1, z: b.z1 }]); }
 
-function taytaRuudut(p, vari, reuna) {
-  const s = RUUTU * nakyma.mk, oma = new Set(p.ruudut);
-  g.fillStyle = vari; g.strokeStyle = reuna || vari; g.lineWidth = reuna ? 2.5 : 1.2;
+function fillZone(zone, fill, edge) {
+  const s = TILE * view.scale, own = new Set(zone.tiles), lines = new Path2D();
+  g.fillStyle = fill; g.strokeStyle = edge ?? fill; g.lineWidth = edge ? 2.5 : 1.2;
   g.beginPath();
-  const viivat = new Path2D();
-  for (const t of p.ruudut) {
-    const c = t % VERKKO, r = Math.floor(t / VERKKO), [x, y] = ruudulle({ x: p.ox + c * RUUTU, z: p.oz + r * RUUTU });
+  for (const t of zone.tiles) {
+    const [x, y] = toScreen({ x: zone.ox + (t % GRID) * TILE, z: zone.oz + Math.floor(t / GRID) * TILE });
     g.rect(x, y, s + 0.5, s + 0.5);
-    if (!oma.has(t - VERKKO)) { viivat.moveTo(x, y); viivat.lineTo(x + s, y); }
-    if (!oma.has(t + VERKKO)) { viivat.moveTo(x, y + s); viivat.lineTo(x + s, y + s); }
-    if (!oma.has(t - 1)) { viivat.moveTo(x, y); viivat.lineTo(x, y + s); }
-    if (!oma.has(t + 1)) { viivat.moveTo(x + s, y); viivat.lineTo(x + s, y + s); }
+    if (!own.has(t - GRID)) { lines.moveTo(x, y); lines.lineTo(x + s, y); }
+    if (!own.has(t + GRID)) { lines.moveTo(x, y + s); lines.lineTo(x + s, y + s); }
+    if (!own.has(t - 1)) { lines.moveTo(x, y); lines.lineTo(x, y + s); }
+    if (!own.has(t + 1)) { lines.moveTo(x + s, y); lines.lineTo(x + s, y + s); }
   }
-  g.fill(); g.stroke(viivat);
+  g.fill(); g.stroke(lines);
 }
-function muoto(x, y, laji, r) {
+function shape(x, y, kind, r) {
   g.beginPath();
-  if (laji === 'timantti') { g.moveTo(x, y - r * 1.25); g.lineTo(x + r * 1.1, y); g.lineTo(x, y + r * 1.25); g.lineTo(x - r * 1.1, y); }
-  else if (laji === 'great') for (let i = 0; i < 10; i++) { const k = i % 2 ? r * 0.65 : r * 1.6, a = Math.PI * i / 5; g.lineTo(x + k * Math.sin(a), y - k * Math.cos(a)); }
+  if (kind === 'diamond') { g.moveTo(x, y - r * 1.25); g.lineTo(x + r * 1.1, y); g.lineTo(x, y + r * 1.25); g.lineTo(x - r * 1.1, y); }
+  else if (kind === 'great') for (let i = 0; i < 10; i++) { const k = i % 2 ? r * 0.65 : r * 1.6, a = Math.PI * i / 5; g.lineTo(x + k * Math.sin(a), y - k * Math.cos(a)); }
   else g.arc(x, y, r, 0, 7);
-  g.closePath(); g.fillStyle = VARI[laji]; g.strokeStyle = '#0b0e0f'; g.lineWidth = 2; g.stroke(); g.fill();
+  g.closePath(); g.fillStyle = COLOR[kind]; g.strokeStyle = '#0b0e0f'; g.lineWidth = 2; g.stroke(); g.fill();
 }
-function nimilaput(laput) {
-  const varatut = [];
+function drawLabels(labels) {
+  const taken = [];
   g.font = '600 13px "Segoe UI", system-ui, sans-serif'; g.textBaseline = 'middle';
-  for (const l of laput.sort((a, b) => a.y - b.y)) {
-    const w = g.measureText(l.teksti).width + 12; let y = l.y;
-    const x = l.x + 12;
-    while (varatut.some(v => x < v.x + v.w && x + w > v.x && Math.abs(y - v.y) < 22)) y += 4;
-    varatut.push({ x, y, w });
-    if (y - l.y > 6) { g.beginPath(); g.moveTo(l.x, l.y); g.lineTo(x, y); g.strokeStyle = l.vari; g.lineWidth = 1; g.stroke(); }
+  for (const l of labels.sort((a, b) => a.y - b.y)) {
+    const w = g.measureText(l.text).width + 12, x = l.x + (l.gap ?? 12);
+    let y = l.y;
+    while (taken.some(v => x < v.x + v.w && x + w > v.x && Math.abs(y - v.y) < 22)) y += 4;
+    taken.push({ x, y, w });
+    if (y - l.y > 6) { g.beginPath(); g.moveTo(l.x, l.y); g.lineTo(x, y); g.strokeStyle = l.color; g.lineWidth = 1; g.stroke(); }
     g.fillStyle = '#0d1011e6'; g.fillRect(x, y - 10, w, 20);
-    if (l.nyt) { g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.strokeRect(x, y - 10, w, 20); }
-    g.fillStyle = l.vari; g.fillText(l.teksti, x + 6, y + 1);
+    if (l.now) { g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.strokeRect(x, y - 10, w, 20); }
+    g.fillStyle = l.color; g.fillText(l.text, x + 6, y + 1);
   }
 }
 
-function piirra() {
-  const dpr = window.devicePixelRatio || 1, w = kanvas.clientWidth, h = kanvas.clientHeight;
-  if (kanvas.width !== Math.round(w * dpr) || kanvas.height !== Math.round(h * dpr)) { kanvas.width = Math.round(w * dpr); kanvas.height = Math.round(h * dpr); }
+/** The numbered circles of the open tab: spots or areas. */
+function places() {
+  if (tab === 'spots') return spots.map((s, i) => ({
+    ...s, radius: SPOT_RADIUS, color: needColor(s.needs[0]), strength: 0.22, open: openSpot === spotKey(s), hit: { spot: spotKey(s) },
+    label: wholeDay ? range(s.start, s.end) : null,
+    text: `Spot ${i + 1}: ${needsText(s.needs)} ${range(s.start, s.end)}\n${summary(s.group)}\n${speciesList(s.group)}`,
+  }));
+  return areas.map((a, i) => ({
+    ...a, radius: AREA_RADIUS + 250, color: '#e8a33d', strength: 0.10 + 0.22 * a.value / areas[0].value, open: openArea === i, hit: { area: i },
+    text: `Area ${i + 1}: ${summary(a.group)}\n${speciesList(a.group)}`,
+  }));
+}
+function drawCircle(p) {
+  const [x, y] = toScreen(p);
+  g.beginPath(); g.arc(x, y, p.radius * view.scale, 0, 7);
+  g.globalAlpha = p.strength; g.fillStyle = p.color; g.fill(); g.globalAlpha = 1;
+  g.strokeStyle = p.open ? '#fff' : p.color; g.lineWidth = p.open ? 2.5 : 1.5; g.stroke();
+}
+function drawNumber(p, i) {
+  const [x, y0] = toScreen(p), y = y0 - p.radius * view.scale;
+  g.beginPath(); g.arc(x, y, 12, 0, 7); g.fillStyle = '#e8a33d'; g.fill();
+  g.fillStyle = '#1b1405'; g.font = '700 13px "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(i + 1, x, y + 1); g.textAlign = 'left';
+  hits.push({ x, y, r: 13, text: p.text, ...p.hit });
+}
+
+function draw() {
+  const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.fillStyle = '#14181a'; g.fillRect(0, 0, w, h);
-  osumat = [];
+  hits = [];
   if (!data) return;
-  if (kuva) {
-    const r = rajat(), [x, y] = ruudulle({ x: r.x0, z: r.z0 });
-    g.globalAlpha = 0.72; g.drawImage(kuva, x, y, (r.x1 - r.x0) * nakyma.mk, (r.z1 - r.z0) * nakyma.mk); g.globalAlpha = 1;
+  if (image) {
+    const b = bounds(), [x, y] = toScreen({ x: b.x0, z: b.z0 });
+    g.globalAlpha = 0.72; g.drawImage(image, x, y, (b.x1 - b.x0) * view.scale, (b.z1 - b.z0) * view.scale); g.globalAlpha = 1;
   }
-  if ($('n-loydetyt').checked) {
-    const lajit = data.lajit.filter(l => !$('laji').value || l.key === $('laji').value), nahty = new Set();
-    for (const l of lajit) for (const q of l.laumat) q.paikat.forEach((z, i) => {
-      const p = data.paikat[z];
-      if (p && p.loydetty && !nahty.has(z)) { nahty.add(z); taytaRuudut(p, TARVE[l.rytmi[i].tarve] + '66'); osumat.push({ x: ruudulle(p)[0], y: ruudulle(p)[1], r: 9, teksti: `Löytämäsi paikka\n${l.nimi}, ${l.rytmi[i].tarve} klo ${vali(l, i)}` }); }
+  if ($('l-found').checked) drawFound();
+  const shown = $('l-places').checked && !selected ? places() : [];
+  shown.forEach(drawCircle);
+  const spot = shown.length && tab === 'spots' ? spots.find(s => spotKey(s) === openSpot) : null;
+  if (spot) for (const e of spot.group) {
+    const i = slotAt(e.species.schedule, spot.start), zone = zoneOf(e.herd, i);
+    if (zone) fillZone(zone, needColor(e.species.schedule[i].need) + '88');
+  }
+  if (selected) drawRoute();
+  if ($('l-markers').checked) for (const e of [...entries].sort((a, b) => a.value - b.value)) {
+    const zone = zoneNow(e.species, e.herd), i = slotNow(e.species);
+    if (!zone || selected?.herd === e.herd) continue;
+    const [x, y] = toScreen(zone), best = e.animals.slice(0, 8).map(describe), more = e.animals.length - best.length;
+    g.globalAlpha = selected ? 0.45 : 1; shape(x, y, quality(e.animals[0]), 5.5); g.globalAlpha = 1;
+    hits.push({ x, y, r: 10, entry: e, text: [`${e.species.name}, ${herdName(e.herd).toLowerCase()}`, ...best, ...(more ? [`and ${more} more`] : []), `${needName(e.species.schedule[i].need)} ${slotRange(e.species, i)}`].join('\n') });
+  }
+  shown.forEach(drawNumber);
+  drawLabels(shown.filter(p => p.label).map(p => { const [x, y] = toScreen(p); return { x, y: y - p.radius * view.scale, gap: 15, text: p.label, color: p.color }; }));
+  if (data.player) {
+    const [x, y] = toScreen({ x: data.player[0], z: data.player[1] });
+    shape(x, y, 'you', 6); hits.push({ x, y, r: 9, text: 'You (the last saved position)' });
+  }
+}
+function drawFound() {
+  const seen = new Set();
+  for (const species of data.species) {
+    if ($('species').value && species.key !== $('species').value) continue;
+    for (const herd of species.herds) herd.zones.forEach((z, i) => {
+      const zone = data.zones[z], { need } = species.schedule[i];
+      if (!zone?.found || seen.has(z)) return;
+      seen.add(z);
+      fillZone(zone, needColor(need) + '66');
+      const [x, y] = toScreen(zone);
+      hits.push({ x, y, r: 9, text: `A zone you have found\n${species.name}, ${needName(need).toLowerCase()} ${slotRange(species, i)}` });
     });
   }
-  if ($('n-alueet').checked && !valittu) alueet.forEach((a, i) => {
-    const [x, y] = ruudulle(a), r = (ALUEEN_SADE + 250) * nakyma.mk, v = 0.10 + 0.22 * a.arvo / alueet[0].arvo;
-    g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = `rgba(232,163,61,${v})`; g.fill();
-    g.strokeStyle = valittuAlue === i ? '#fff' : '#e8a33d'; g.lineWidth = valittuAlue === i ? 2.5 : 1.5; g.stroke();
-  });
-  if (valittu) piirraReitti();
-  if ($('n-merkit').checked) for (const k of [...hyvat].sort((a, b) => a.arvo - b.arvo)) {
-    const p = nytPaikka(k.laji, k.lauma);
-    if (!p || (valittu && valittu.lauma === k.lauma)) continue;
-    const [x, y] = ruudulle(p);
-    g.globalAlpha = valittu ? 0.45 : 1; muoto(x, y, laatu(k.elaimet[0]), 5.5); g.globalAlpha = 1;
-    osumat.push({ x, y, r: 10, h: k, teksti: `${k.laji.nimi}, ${k.lauma.elaimet.length === 1 ? 'yksineläjä' : `${k.lauma.elaimet.length} eläintä`}\n${k.elaimet.map(kuvaus).join('\n')}\n${k.laji.rytmi[vuoro(k.laji)].tarve} klo ${vali(k.laji, vuoro(k.laji))}` });
-  }
-  if ($('n-alueet').checked && !valittu) alueet.forEach((a, i) => {
-    const [x, y0] = ruudulle(a), y = y0 - (ALUEEN_SADE + 250) * nakyma.mk;
-    g.beginPath(); g.arc(x, y, 12, 0, 7); g.fillStyle = '#e8a33d'; g.fill();
-    g.fillStyle = '#1b1405'; g.font = '700 13px "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(i + 1, x, y + 1); g.textAlign = 'left';
-    osumat.push({ x, y, r: 13, alue: i, teksti: `Alue ${i + 1}: ${a.ryhma.length} hyvää laumaa` });
-  });
-  if (data.pelaaja) {
-    const [x, y] = ruudulle({ x: data.pelaaja[0], z: data.pelaaja[1] });
-    muoto(x, y, 'sina', 6); osumat.push({ x, y, r: 9, teksti: 'Sinä (viimeksi tallennettu sijainti)' });
-  }
 }
-function piirraReitti() {
-  const { laji, lauma } = valittu, nyt = vuoro(laji), ryhmat = new Map();
-  lauma.paikat.forEach((z, i) => { if (data.paikat[z]) { if (!ryhmat.has(z)) ryhmat.set(z, []); ryhmat.get(z).push(i); } });
-  const reitti = lauma.paikat.map(z => data.paikat[z]).filter(Boolean);
-  if (reitti.length > 1) {
-    g.beginPath(); [...reitti, reitti[0]].forEach((p, i) => { const [x, y] = ruudulle(p); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+function drawRoute() {
+  const { species, herd } = selected, now = slotNow(species), slotsOf = new Map(), route = zonesOf(herd);
+  herd.zones.forEach((z, i) => { if (data.zones[z]) slotsOf.set(z, [...(slotsOf.get(z) ?? []), i]); });
+  if (route.length > 1) {
+    g.beginPath(); [...route, route[0]].forEach((p, i) => { const [x, y] = toScreen(p); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
     g.setLineDash([5, 5]); g.strokeStyle = '#ffffff88'; g.lineWidth = 1.3; g.stroke(); g.setLineDash([]);
   }
-  const laput = [];
-  for (const [z, vuorot] of ryhmat) {
-    const p = data.paikat[z], vari = TARVE[laji.rytmi[vuorot[0]].tarve] || '#fff', onNyt = vuorot.includes(nyt), [x, y] = ruudulle(p);
-    taytaRuudut(p, vari + (onNyt ? 'dd' : '88'), onNyt ? '#fff' : null);
-    laput.push({ x, y, vari, nyt: onNyt, teksti: `${laji.rytmi[vuorot[0]].tarve} ${vuorot.map(i => vali(laji, i)).join(', ')}` });
+  const labels = [];
+  for (const [z, slots] of slotsOf) {
+    const zone = data.zones[z], { need } = species.schedule[slots[0]], isNow = slots.includes(now), [x, y] = toScreen(zone);
+    fillZone(zone, needColor(need) + (isNow ? 'dd' : '88'), isNow ? '#fff' : null);
+    labels.push({ x, y, color: needColor(need), now: isNow, text: `${needName(need)} ${slots.map(i => slotRange(species, i)).join(', ')}` });
   }
-  nimilaput(laput);
+  drawLabels(labels);
 }
 
-// --- lataus ---------------------------------------------------------------
+// --- loading --------------------------------------------------------------
 
-async function hae(osoite) {
-  const v = await fetch(osoite), j = await v.json();
-  if (!v.ok) throw new Error(j.virhe || v.statusText);
-  return j;
+async function get(url) {
+  const res = await fetch(url), body = await res.json();
+  if (!res.ok) throw new Error(body.error || res.statusText);
+  return body;
 }
-function tila(teksti, virhe = false) { $('tila').textContent = teksti; $('tila').className = virhe ? 'virhe' : ''; }
+function status(text, error = false) { $('status').textContent = text; $('status').className = error ? 'error' : ''; }
 
-async function lataa(id, sailyta = false) {
-  if (!sailyta) tila('Luetaan tallennusta…');
+async function load(id, keep = false) {
+  if (!keep) status('Reading the save…');
   try {
-    const uusi = await hae(`/api/kartta/${id}`);
-    let kuvaUusi = sailyta ? kuva : null;
-    if (!sailyta && uusi.kuva) {
-      kuvaUusi = new Image(); kuvaUusi.src = `/kuva/${id}`;
-      await kuvaUusi.decode().catch(() => { kuvaUusi = null; });
+    const fresh = await get(`/api/reserve/${id}`);
+    let freshImage = keep ? image : null;
+    if (!keep && fresh.image) {
+      freshImage = new Image(); freshImage.src = `/map/${id}`;
+      await freshImage.decode().catch(() => { freshImage = null; });
     }
-    if (Number($('kartta').value) !== id) return;       // käyttäjä ehti vaihtaa karttaa
-    const vanha = valittu && { key: valittu.laji.key, polku: valittu.lauma.paikat.join() }, laji = $('laji').value;
-    data = uusi; kuva = kuvaUusi; valittu = null; if (!sailyta) valittuAlue = null;
-    $('laji').replaceChildren(el('option', { value: '' }, 'Kaikki lajit'), ...data.lajit.map(l => el('option', { value: l.key }, l.nimi)));
-    if (data.lajit.some(l => l.key === laji)) $('laji').value = laji;
-    if (sailyta && vanha) {
-      const l = data.lajit.find(q => q.key === vanha.key), m = l && l.laumat.find(q => q.paikat.join() === vanha.polku);
-      if (m) valittu = { laji: l, lauma: m };
+    if (Number($('reserve').value) !== id) return;        // another reserve was chosen meanwhile
+    const old = keep && selected ? { key: selected.species.key, route: selected.herd.zones.join() } : null, species = $('species').value;
+    data = fresh; image = freshImage; selected = null;
+    if (!keep) { openArea = null; openSpot = null; }
+    $('species').replaceChildren(el('option', { value: '' }, 'All species'), ...data.species.map(s => el('option', { value: s.key }, s.name)));
+    if (data.species.some(s => s.key === species)) $('species').value = species;
+    if (old) {
+      const s = data.species.find(q => q.key === old.key), herd = s?.herds.find(q => q.zones.join() === old.route);
+      if (herd) selected = { species: s, herd };
     }
-    const n = data.lajit.reduce((s, l) => s + l.laumat.reduce((t, q) => t + q.elaimet.length, 0), 0);
-    tila(`${n.toLocaleString('fi-FI')} eläintä, tallennettu ${new Date(data.tallennettu * 1000).toLocaleString('fi-FI', { dateStyle: 'medium', timeStyle: 'short' })}`);
-    if (!sailyta) { pelinKello(); kokoKartta(); }
-    laske(); if (valittuAlue !== null && valittuAlue >= alueet.length) valittuAlue = null;
-    paivita();
-  } catch (e) { tila(`Karttaa ei voitu lukea: ${e.message}`, true); }
-}
-function pelinKello() {
-  $('tunti').value = data && data.kello !== null && data.kello !== undefined ? data.kello : 12;
-  $('tuntiteksti').textContent = klo(tunti());
+    const n = data.species.reduce((s, q) => s + q.herds.reduce((t, h) => t + h.animals.length, 0), 0);
+    status(`${count(n, 'animal', 'animals')}, saved ${new Date(data.savedAt * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`);
+    if (!keep) { useGameClock(); fitMap(); }
+    compute();
+    if (openArea !== null && openArea >= areas.length) openArea = null;
+    update();
+  } catch (e) { status(`This reserve could not be read: ${e.message}`, true); }
 }
 
-// --- tapahtumat -----------------------------------------------------------
+// --- events ---------------------------------------------------------------
 
-$('kartta').addEventListener('change', () => lataa(Number($('kartta').value)));
-$('laji').addEventListener('change', () => { valittuAlue = null; valittu = null; laske(); paivita(); });
-$('raja').addEventListener('change', () => { valittuAlue = null; laske(); paivita(); });
-$('tunti').addEventListener('input', () => { $('tuntiteksti').textContent = klo(tunti()); if (data) paivita(); });
-$('pelinkello').addEventListener('click', () => { pelinKello(); if (data) paivita(); });
-$('kokokartta').addEventListener('click', () => { if (data) { valittu = null; valittuAlue = null; kokoKartta(); paivita(); } });
-for (const id of ['n-alueet', 'n-merkit', 'n-loydetyt']) $(id).addEventListener('change', piirra);
-for (const nimi of ['alueet', 'elaimet', 'laumat']) $('t-' + nimi).addEventListener('click', () => {
-  valilehti = nimi;
-  for (const n of ['alueet', 'elaimet', 'laumat']) $('t-' + n).setAttribute('aria-selected', n === nimi);
-  $('lista').scrollTop = 0;
-  if (data) piirraLista();
+function filterChanged() { openArea = null; openSpot = null; if (data) { compute(); update(); } }
+$('reserve').addEventListener('change', () => load(Number($('reserve').value)));
+$('species').addEventListener('change', () => { selected = null; filterChanged(); });
+$('threshold').addEventListener('change', filterChanged);
+$('hour').addEventListener('input', () => { setHour(hour()); hourChanged(); });
+$('game-clock').addEventListener('click', () => { useGameClock(); hourChanged(); });
+$('whole-map').addEventListener('click', () => { if (data) { selected = null; openArea = null; openSpot = null; fitMap(); update(); } });
+for (const id of ['l-places', 'l-markers', 'l-found']) $(id).addEventListener('change', draw);
+for (const name of TABS) $(`t-${name}`).addEventListener('click', () => {
+  tab = name;
+  for (const t of TABS) $(`t-${t}`).setAttribute('aria-selected', t === name);
+  $('list').scrollTop = 0;
+  if (data) { drawList(); draw(); }
 });
 
-let veto = null;
-const kohdassa = (x, y) => [...osumat].reverse().find(o => Math.hypot(o.x - x, o.y - y) <= o.r);
-kanvas.addEventListener('pointerdown', e => { veto = { x: e.offsetX, y: e.offsetY, liikkui: false }; kanvas.setPointerCapture(e.pointerId); });
-kanvas.addEventListener('pointermove', e => {
-  if (veto) {
-    const dx = e.offsetX - veto.x, dy = e.offsetY - veto.y;
-    if (!veto.liikkui && Math.hypot(dx, dy) < 4) return;
-    veto.liikkui = true; kanvas.classList.add('vetaa');
-    nakyma.x -= dx / nakyma.mk; nakyma.z -= dy / nakyma.mk; veto.x = e.offsetX; veto.y = e.offsetY;
-    $('vihje').hidden = true; piirra(); return;
+let drag = null;
+const hitAt = (x, y) => hits.findLast(h => Math.hypot(h.x - x, h.y - y) <= h.r);
+canvas.addEventListener('pointerdown', e => { drag = { x: e.offsetX, y: e.offsetY, moved: false }; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointermove', e => {
+  const hint = $('hint');
+  if (drag) {
+    const dx = e.offsetX - drag.x, dy = e.offsetY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 4) return;
+    drag.moved = true; canvas.classList.add('dragging');
+    view.x -= dx / view.scale; view.z -= dy / view.scale; drag.x = e.offsetX; drag.y = e.offsetY;
+    hint.hidden = true; draw(); return;
   }
-  const o = kohdassa(e.offsetX, e.offsetY), v = $('vihje');
-  v.hidden = !o; kanvas.style.cursor = o && (o.h || o.alue !== undefined) ? 'pointer' : '';
-  if (o) {
-    v.textContent = o.teksti;
-    v.style.left = Math.min(e.offsetX + 14, kanvas.clientWidth - v.offsetWidth - 6) + 'px';
-    v.style.top = Math.min(e.offsetY + 14, kanvas.clientHeight - v.offsetHeight - 6) + 'px';
+  const hit = hitAt(e.offsetX, e.offsetY);
+  hint.hidden = !hit; canvas.style.cursor = hit && (hit.entry || hit.spot || hit.area !== undefined) ? 'pointer' : '';
+  if (hit) {
+    hint.textContent = hit.text;
+    hint.style.left = Math.min(e.offsetX + 14, canvas.clientWidth - hint.offsetWidth - 6) + 'px';
+    hint.style.top = Math.min(e.offsetY + 14, canvas.clientHeight - hint.offsetHeight - 6) + 'px';
   }
 });
-kanvas.addEventListener('pointerup', e => {
-  const liikkui = veto && veto.liikkui; veto = null; kanvas.classList.remove('vetaa');
-  if (liikkui) return;
-  const o = kohdassa(e.offsetX, e.offsetY);
-  if (o && o.h) valitse(o.h.laji, o.h.lauma); else if (o && o.alue !== undefined) valitseAlue(o.alue);
+canvas.addEventListener('pointerup', e => {
+  const moved = drag?.moved; drag = null; canvas.classList.remove('dragging');
+  if (moved) return;
+  const hit = hitAt(e.offsetX, e.offsetY);
+  if (hit?.entry) select(hit.entry.species, hit.entry.herd);
+  else if (hit?.spot) toggleSpot(hit.spot);
+  else if (hit?.area !== undefined) toggleArea(hit.area);
 });
-kanvas.addEventListener('pointercancel', () => { veto = null; kanvas.classList.remove('vetaa'); });
-kanvas.addEventListener('pointerleave', () => { $('vihje').hidden = true; });
-kanvas.addEventListener('wheel', e => {
+canvas.addEventListener('pointercancel', () => { drag = null; canvas.classList.remove('dragging'); });
+canvas.addEventListener('pointerleave', () => { $('hint').hidden = true; });
+canvas.addEventListener('wheel', e => {
   e.preventDefault();
-  const ennen = maailmaan(e.offsetX, e.offsetY);
-  nakyma.mk = Math.max(0.03, Math.min(2, nakyma.mk * Math.exp(-e.deltaY * 0.0015)));
-  const jalkeen = maailmaan(e.offsetX, e.offsetY);
-  nakyma.x += ennen.x - jalkeen.x; nakyma.z += ennen.z - jalkeen.z;
-  piirra();
+  const before = toWorld(e.offsetX, e.offsetY);
+  view.scale = Math.max(0.03, Math.min(2, view.scale * Math.exp(-e.deltaY * 0.0015)));
+  const after = toWorld(e.offsetX, e.offsetY);
+  view.x += before.x - after.x; view.z += before.z - after.z;
+  draw();
 }, { passive: false });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && valittu) valitse(null); });
-new ResizeObserver(piirra).observe(kanvas);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && selected) select(null); });
+new ResizeObserver(draw).observe(canvas);
 
-// Tallennus muuttuu pelatessa: tarkistetaan viiden sekunnin välein ja luetaan uudelleen tarvittaessa.
+// The save changes during play: check every five seconds and read it again when needed.
 setInterval(async () => {
   if (!data || document.hidden) return;
-  try { const id = data.id; if (await hae(`/api/leima/${id}`) !== data.leima && data.id === id) await lataa(id, true); }
-  catch { tila('Yhteys katkesi. Käynnistä laumakartta uudelleen.', true); }
+  try { const { id } = data; if (await get(`/api/stamp/${id}`) !== data.stamp && data.id === id) await load(id, true); }
+  catch { status('The connection was lost. Start Diamond Tracker again.', true); }
 }, 5000);
 
-(async () => {
-  try {
-    const kartat = await hae('/api/kartat');
-    if (!kartat.length) return tila('Yhtään karttatallennusta ei löytynyt.', true);
-    $('kartta').replaceChildren(...kartat.map(k => el('option', { value: k.id }, k.nimi)));
-    const pyydetty = new URLSearchParams(location.search).get('kartta');
-    if (kartat.some(k => String(k.id) === pyydetty)) $('kartta').value = pyydetty;
-    await lataa(Number($('kartta').value));
-  } catch (e) { tila(e.message, true); }
-})();
+try {
+  const reserves = await get('/api/reserves');
+  if (!reserves.length) status('No saved reserves were found.', true);
+  else {
+    $('reserve').replaceChildren(...reserves.map(r => el('option', { value: r.id }, r.name)));
+    const wanted = new URLSearchParams(location.search).get('reserve');
+    if (reserves.some(r => String(r.id) === wanted)) $('reserve').value = wanted;
+    await load(Number($('reserve').value));
+  }
+} catch (e) { status(e.message, true); }

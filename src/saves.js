@@ -1,103 +1,109 @@
-// Pelaajan tallennukset yhdistettynä pelin tietoihin. Tiedostot avataan vain lukemista varten.
+// The player's saves combined with the game's data. Files are only ever opened for reading.
 import fs from 'node:fs';
 import path from 'node:path';
 import { readSave, u32 } from './formats.js';
-import { displayName, medalLimits, reserve, species, TARVE } from './gamedata.js';
+import { displayName, medalLimits, NEEDS, reserve, species } from './gamedata.js';
 import { mapsDir, savesDir } from './paths.js';
-import { RESERVES } from './reserves.js';
+import { isNamed, reserveInfo } from './reserves.js';
 
-// Skannerin tekijän havainto: peli luo vesilintujen kannat usein uudelleen, kun kartta ladataan.
-const VESILINNUT = ['goose', 'mallard', 'teal', 'wigeon', 'duck', 'goldeneye', 'gadwall', 'pintail'];
+// Observed by the author of Animal Population Scanner: waterfowl are often created anew when a reserve loads.
+const WATERFOWL = ['goose', 'mallard', 'teal', 'wigeon', 'duck', 'goldeneye', 'gadwall', 'pintail'];
 
-const polku = nimi => path.join(savesDir(), nimi);
-const kanta = id => `animal_population_${id}`;
-const pyorista = (x, n) => Number(x.toFixed(n));
-const aika = tiedosto => fs.statSync(tiedosto, { throwIfNoEntry: false })?.mtimeMs;
+const savePath = name => path.join(savesDir(), name);
+const populationFile = id => `animal_population_${id}`;
+const round = (x, digits) => Number(x.toFixed(digits));
+const modified = file => fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs;
 
-/** Muuttuu, kun jokin kartan näkymään vaikuttava tallennus muuttuu. */
+/** Changes whenever a save that affects the reserve's view changes. */
 export function stamp(id) {
-  return [kanta(id), 'found_need_zones_adf', 'playerinformation_adf'].map(n => aika(polku(n)) ?? 0).join('-');
+  return [populationFile(id), 'found_need_zones_adf', 'playerinformation_adf'].map(n => modified(savePath(n)) ?? 0).join('-');
 }
 
-/** Lisätieto, jota ilman kartta toimii: puuttuva tai kesken oleva tiedosto ohitetaan. */
-function valinnainen(nimi) {
-  try { return readSave(polku(nimi)) ?? {}; } catch { return {}; }
+/** Extra data the map can do without: a missing or half-written file is skipped. */
+function readOptional(name) {
+  try { return readSave(savePath(name)) ?? {}; } catch { return {}; }
 }
 
-function pelaaja(id) {
-  const tiedot = valinnainen('playerinformation_adf');
-  const paikka = tiedot.LastPlayerPositions_Memory?.ChainMemory?.find(c => c.Key === id)?.Value;
+function playerInfo(id) {
+  const info = readOptional('playerinformation_adf');
+  const pos = info.LastPlayerPositions_Memory?.ChainMemory?.find(c => c.Key === id)?.Value;
   return {
-    kello: tiedot.TimeOfDay ?? null,
-    paikka: paikka && (paikka.X || paikka.Z) ? [Math.round(paikka.X), Math.round(paikka.Z)] : null,
+    clock: info.TimeOfDay ?? null,
+    position: pos && (pos.X || pos.Z) ? [Math.round(pos.X), Math.round(pos.Z)] : null,
   };
 }
 
-function loydetyt(id) {
-  const kartta = valinnainen('found_need_zones_adf').NZData?.find(r => r.ReserveId === id);
-  return new Set(kartta?.NeedZoneData.map(z => u32(z.NeedZoneId)));
+function foundZones(id) {
+  const own = readOptional('found_need_zones_adf').NZData?.find(r => r.ReserveId === id);
+  return new Set(own?.NeedZoneData.map(z => u32(z.NeedZoneId)));
 }
 
-/** Mitali ja osuus lajin asteikosta (0–100 %). */
-export function rate(pisteet, great, { lo, hi }, rajat) {
-  if (great) return { mitali: 'great one', pct: 100 };
-  if (hi <= lo || pisteet <= 0) return { mitali: '', pct: 0 };
-  const pct = Math.max(0, Math.min(100, 100 * (pisteet - lo) / (hi - lo)));
-  return { mitali: Object.keys(rajat).find(m => pisteet >= rajat[m]) ?? '', pct };
+/** The medal and the position within the species' score range (0–100 %). */
+export function rate(score, great, { lo, hi }, limits) {
+  if (great) return { medal: 'great one', pct: 100 };
+  if (hi <= lo || score <= 0) return { medal: '', pct: 0 };
+  const pct = Math.max(0, Math.min(100, 100 * (score - lo) / (hi - lo)));
+  return { medal: Object.keys(limits).find(m => score >= limits[m]) ?? '', pct };
 }
 
-function elain(a, vanha, laji, rajat) {
-  const liput = a.FeatureModifiers?.Flags ?? a.IsGreatOne ?? 0;
-  const { mitali, pct } = vanha ? { mitali: '', pct: 0 } : rate(a.Score, Boolean(liput & 1), laji, rajat);
+function readAnimal(a, outdated, type, limits) {
+  const flags = a.FeatureModifiers?.Flags ?? a.IsGreatOne ?? 0;
+  const { medal, pct } = outdated ? { medal: '', pct: 0 } : rate(a.Score, Boolean(flags & 1), type, limits);
   return {
-    uros: a.Gender === 1, kg: pyorista(a.Weight, 2), pisteet: pyorista(a.Score, 1),
-    mitali, pct: pyorista(pct, 1), atyp: Boolean(liput & 2),
+    male: a.Gender === 1, kg: round(a.Weight, 2), score: round(a.Score, 1),
+    medal, pct: round(pct, 1), atypical: Boolean(flags & 2),
   };
 }
 
-const parasEnsin = (a, b) => (b.mitali === 'great one') - (a.mitali === 'great one') || b.pct - a.pct || b.kg - a.kg;
+const bestFirst = (a, b) => (b.medal === 'great one') - (a.medal === 'great one') || b.pct - a.pct || b.kg - a.kg;
 
-/** Kaikki yhden kartan tiedot selainta varten. */
+/** Everything the browser needs for one reserve. */
 export function load(id) {
-  const leima = stamp(id);   // ennen lukua: jos peli tallentaa kesken kaiken, selain hakee tiedot uudelleen
-  const maailma = reserve(id), lajitiedot = species();
-  const doc = readSave(polku(kanta(id)));
-  const omat = loydetyt(id), { kello, paikka } = pelaaja(id);
-  const paikat = {}, lajit = [];
+  const version = stamp(id);   // taken before reading: if the game saves meanwhile, the browser reloads
+  const world = reserve(id), types = species();
+  const doc = readSave(savePath(populationFile(id)));
+  const found = foundZones(id), { clock, position } = playerInfo(id);
+  const zones = {}, list = [];
   for (const pop of doc.Populations ?? []) {
-    const meta = maailma.lajit.get(u32(pop.NameHashId)), laji = lajitiedot.get(meta?.lajitunnus);
-    if (!laji) continue;
-    const rajat = medalLimits(laji);
-    // Vanhassa kannassa pisteasteikko voi olla eri, joten mitaleita ei voi arvioida siitä.
-    const vanha = pop.Revision !== meta.versio;
-    const laumat = pop.Groups.map(g => {
-      const reitti = g.NeedZonePathGuids.map(u32);
-      for (const z of reitti) {
-        if (!(z in paikat) && maailma.paikat.has(z)) paikat[z] = { ...maailma.paikat.get(z), loydetty: omat.has(z) };
+    const meta = world.species.get(u32(pop.NameHashId)), type = types.get(meta?.typeId);
+    if (!type || !pop.Groups.length) continue;
+    const limits = medalLimits(type);
+    // An old population may use another score scale, so its medals cannot be judged.
+    const outdated = pop.Revision !== meta.revision;
+    const herds = pop.Groups.map(g => {
+      const route = g.NeedZonePathGuids.map(u32);
+      for (const z of route) {
+        if (!(z in zones) && world.zones.has(z)) zones[z] = { ...world.zones.get(z), found: found.has(z) };
       }
-      return { elaimet: g.Animals.map(a => elain(a, vanha, laji, rajat)).sort(parasEnsin), paikat: reitti };
+      return { animals: g.Animals.map(a => readAnimal(a, outdated, type, limits)).sort(bestFirst), zones: route };
     });
-    const key = laji.key || '?';
-    lajit.push({
-      key, nimi: displayName(key),
-      rytmi: meta.rytmi.map(v => ({ alku: v.alku, tarve: TARVE[v.tarve] ?? '?' })),
-      timanttiraja: rajat.timantti, vanha,
-      vaihtuva: VESILINNUT.some(v => key.includes(v)),
-      laumat,
+    const key = type.key || '?';
+    list.push({
+      key, name: displayName(key),
+      schedule: meta.schedule.map(s => ({ start: s.start, need: NEEDS[s.need] ?? '?' })),
+      diamondScore: limits.diamond, outdated,
+      recreated: WATERFOWL.some(w => key.includes(w)),
+      herds,
     });
   }
-  lajit.sort((a, b) => (a.nimi < b.nimi ? -1 : 1));
-  const { nimi, kuva, ox, oz, skaala } = RESERVES.get(id);
+  list.sort((a, b) => (a.name < b.name ? -1 : 1));
+  const { name, image, ox, oz, scale } = reserveInfo(id);
   return {
-    id, nimi, leima, lajit, paikat, kello, pelaaja: paikka,
-    tallennettu: aika(polku(kanta(id))) / 1000,
-    kuva: kuva && mapsDir() ? { ox, oz, skaala } : null,
+    id, name, stamp: version, species: list, zones, clock, player: position,
+    savedAt: modified(savePath(populationFile(id))) / 1000,
+    image: image && mapsDir() ? { ox, oz, scale } : null,
   };
 }
 
-/** Kartat, joilta on tallennus. Viimeksi pelattu ensin. */
+/** Trophy lodges and the like have a save too, but no animals. New reserves are judged by the game's own files. */
+function hasAnimals(id) {
+  if (isNamed(id)) return true;
+  try { return reserve(id).species.size > 0; } catch { return false; }
+}
+
+/** The reserves that have a save, most recently played first. */
 export function available() {
-  return [...RESERVES].map(([id, { nimi }]) => ({ id, nimi, tallennettu: aika(polku(kanta(id))) / 1000 }))
-    .filter(k => k.tallennettu)
-    .sort((a, b) => b.tallennettu - a.tallennettu);
+  return fs.readdirSync(savesDir()).map(f => /^animal_population_(\d+)$/.exec(f)?.[1]).filter(Boolean).map(Number).filter(hasAnimals)
+    .map(id => ({ id, name: reserveInfo(id).name, savedAt: modified(savePath(populationFile(id))) / 1000 }))
+    .sort((a, b) => b.savedAt - a.savedAt);
 }

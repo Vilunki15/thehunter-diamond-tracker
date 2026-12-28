@@ -1,60 +1,76 @@
 # theHunter Diamond Tracker
 
-Näyttää theHunter: Call of the Wild -pelin laumojen paikat kartalla ja alueet, joilla on hyviä eläimiä.
-Työkalu **vain lukee** pelin ja tallennusten tiedostoja. Se ei muuta niitä eikä koske käynnissä olevaan peliin.
+Shows the herds of theHunter: Call of the Wild on a map, and tells where and when to find the good animals.
+The tool **only reads** the game's files and saves. It never changes them, and it does not touch a running game.
 
-## Käynnistys
+## Start
 
-1. Asenna [Node.js](https://nodejs.org) (versio 20 tai uudempi), jos sitä ei vielä ole.
-2. Kaksoisnapsauta `kaynnista.bat`. Kartta aukeaa selaimeen. Sulje musta ikkuna, kun lopetat.
+1. Install [Node.js](https://nodejs.org) (version 20 or newer) if you do not have it yet.
+2. Double-click `start.bat`. The map opens in your browser. Close the black window when you are done.
 
-`npm install` -vaihetta ei tarvita, koska ulkoisia paketteja ei ole. Komentoriviltä sama onnistuu komennolla `npm start`.
+There is no `npm install` step, because the tool uses no packages. From a command line, `npm start` does the same.
 
-Palvelin kuuntelee vain omaa konettasi (`127.0.0.1`), joten muut eivät pääse siihen verkosta.
+The server listens to your own computer only (`127.0.0.1`), so nobody else on the network can open it.
 
-## Mitä näet
+## What you see
 
-- **Hyvät alueet:** 800 metrin säteellä toisistaan elävät hyvät laumat. Great One on 10 pistettä, timantti 5 ja muu hyvä 1.
-- **Parhaat eläimet:** kaikki rajan ylittävät eläimet parhausjärjestyksessä.
-- **Kaikki laumat:** valitun lajin jokainen lauma.
-- **Valittu lauma:** sen paikat, kellonajat, etäisyys sinusta ja muut samaa paikkaa käyttävät laumat.
-- **Kello:** siirrä liukusäädintä, niin merkit siirtyvät sen ajan paikkoihin.
+- **Where to go:** the best spots and hours. Each spot has its animals within 250 metres.
+  - *Best of the whole day* plans ahead: it lists stays of at least two hours.
+  - *At 15:19* shows what is there at the time on the clock.
+  - The strip shows the whole day at that spot: the colour is the need, and a taller bar means more or better animals.
+- **Areas:** good herds that live within 800 metres of each other.
+- **Animals:** every animal above the limit, best first.
+- **Herds:** every herd of the chosen species.
+- **Selected herd:** its places, hours, distance from you, and the other herds that use the same places.
+- **Clock:** move the slider and the markers move to the places of that hour.
 
-Prosentti kertoo, missä kohtaa lajin omaa mitaliasteikkoa eläin on. Timantin raja on 90 %, kullan 60 % ja hopean 20 %.
+To hunt a certain species, choose it and set the limit to *Any animal*.
 
-Kartta päivittyy itsestään, kun peli tallentaa.
+A Great One is worth 10 points, a diamond 5 and any other listed animal 1. The percentage is the animal's place on the medal scale of its species: diamond starts at 90%, gold at 60% and silver at 20%.
 
-## Hyvä tietää
+The map updates by itself when the game saves.
 
-- Merkki näyttää, missä lauman **kuuluisi** olla. Se voi olla matkalla tai paossa.
-- Sinun sijaintisi on viimeksi tallennettu paikka, ei reaaliaikainen.
-- Joidenkin kaniinien paikkoja ei tunneta, koska ne elävät koloissa.
-- Jos pelin päivitys on muuttanut karttaa tallennuksesi jälkeen, joltain laumalta voi puuttua yksi paikka. Silloin näkyy "sijainti ei tiedossa".
-- Peli voi luoda vesilintujen laumat uudelleen, kun kartta ladataan.
-- Jos lajin tallennus on vanhasta peliversiosta, sen mitaleita ei näytetä.
-- Harvinaisia turkkeja ei näytetä.
+## Good to know
 
-## Asetukset
+- The places come from the game's daily schedule. They tell where a herd **should** be. It can be on its way, or running from you.
+- A herd starts walking when its hours begin, so it arrives a little later.
+- Your own position is the last saved one, not live.
+- The places of some rabbits are not known, because they live in burrows.
+- The game may create the waterfowl herds anew when the reserve loads.
+- Rare furs are not shown.
 
-Peli, tallennukset ja karttakuvat etsitään automaattisesti. Jos jokin ei löydy, tee tähän kansioon `config.json`:
+## Game updates
+
+The tool reads species, score limits, schedules and places from your installed game each time it starts, so ordinary updates need no changes here. After an update you may see:
+
+- **"place not known"** for some herds: the update changed the map after your save was made.
+- **"saved by an older version"**: the medals of that species are hidden, because its score scale may have changed.
+- **"Reserve 23"**: a new reserve works, but its name and background picture are missing until they are added to `src/reserves.js`.
+
+If an update changes the file format itself, the page shows an error and `npm test` tells which part broke. Your saves are safe in every case.
+
+## Settings
+
+The game, the saves and the map pictures are found automatically. If something is not found, create `config.json` in this folder:
 
 ```json
 {
   "game_dir": "F:\\Steam\\steamapps\\common\\theHunterCotW",
-  "saves_dir": "C:\\Users\\NIMI\\Documents\\Avalanche Studios\\COTW\\Saves\\NUMERO",
-  "maps_dir": "C:\\polku\\AnimalPopulationScanner\\data\\Maps"
+  "saves_dir": "C:\\Users\\NAME\\Documents\\Avalanche Studios\\COTW\\Saves\\NUMBER",
+  "maps_dir": "C:\\path\\AnimalPopulationScanner\\data\\Maps"
 }
 ```
 
-Karttakuvat luetaan Animal Population Scannerin kansiosta, eivätkä ne kuulu tähän projektiin.
+The map pictures are read from the Animal Population Scanner folder. They are not part of this project.
 
-## Kehitys
+## Development
 
-- `server.js` käynnistää palvelimen ja avaa selaimen.
-- `src/server.js` vastaa selaimen pyyntöihin.
-- `src/formats.js` lukee pelin tiedostomuodot.
-- `src/gamedata.js` hakee lajit, päivärytmit ja paikat pelin arkistoista.
-- `src/saves.js` yhdistää ne tallennuksiin.
-- `public/` on käyttöliittymä.
+- `server.js` starts the server and opens the browser.
+- `src/server.js` answers the browser's requests.
+- `src/formats.js` reads the game's file formats.
+- `src/gamedata.js` gets the species, schedules and places from the game's archives.
+- `src/saves.js` combines them with your saves.
+- `public/places.js` finds the areas and the spots.
+- `public/app.js` is the user interface.
 
-Testit: `npm test`
+Tests: `npm test`

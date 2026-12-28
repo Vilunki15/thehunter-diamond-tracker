@@ -1,21 +1,21 @@
-// Käynnistys: node server.js [--portti 8765] [--ei-selainta]
+// Usage: node server.js [--port 8765] [--no-browser]
 import { spawn } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { serve } from './src/server.js';
 
 const { values } = parseArgs({
-  options: { portti: { type: 'string', default: '8765' }, 'ei-selainta': { type: 'boolean', default: false } },
+  options: { port: { type: 'string', default: '8765' }, 'no-browser': { type: 'boolean', default: false } },
 });
 
-function avaaSelain(url) {
-  const [ohjelma, ...loput] = { win32: ['cmd', '/c', 'start', '', url], darwin: ['open', url] }[process.platform] ?? ['xdg-open', url];
-  spawn(ohjelma, loput, { stdio: 'ignore', detached: true, windowsHide: true })
-    .on('error', () => console.log('Avaa osoite selaimessa itse.'))
+function openBrowser(url) {
+  const [program, ...args] = { win32: ['cmd', '/c', 'start', '', url], darwin: ['open', url] }[process.platform] ?? ['xdg-open', url];
+  spawn(program, args, { stdio: 'ignore', detached: true, windowsHide: true })
+    .on('error', () => console.log('Open the address in your browser yourself.'))
     .unref();
 }
 
-const palvelin = await serve(Number(values.portti));
-const url = `http://127.0.0.1:${palvelin.address().port}/`;
-console.log(`Laumakartta on auki osoitteessa ${url}`);
-console.log('Sulje tämä ikkuna, kun lopetat.');
-if (!values['ei-selainta']) avaaSelain(url);
+const server = await serve(Number(values.port));
+const url = `http://127.0.0.1:${server.address().port}/`;
+console.log(`Diamond Tracker is running at ${url}`);
+console.log('Close this window when you are done.');
+if (!values['no-browser']) openBrowser(url);

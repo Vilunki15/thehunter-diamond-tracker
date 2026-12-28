@@ -1,9 +1,9 @@
-// Pelin tiedostomuotojen lukijat: ADF, RTPC, SARC ja arkistot (.tab/.arc).
+// Readers for the game's file formats: ADF, RTPC, SARC and archives (.tab/.arc).
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 
-/** Pelin nimitiiviste (Bob Jenkinsin lookup3, hashlittle). */
+/** The game's name hash (Bob Jenkins' lookup3, hashlittle). */
 export function hash32(text) {
   const key = Buffer.from(text);
   let n = key.length, p = 0;
@@ -21,9 +21,9 @@ export function hash32(text) {
     n -= 12;
   }
   if (n === 0) return c >>> 0;
-  const loppu = Buffer.alloc(12);
-  key.copy(loppu, 0, p);
-  a = (a + loppu.readInt32LE(0)) | 0; b = (b + loppu.readInt32LE(4)) | 0; c = (c + loppu.readInt32LE(8)) | 0;
+  const tail = Buffer.alloc(12);
+  key.copy(tail, 0, p);
+  a = (a + tail.readInt32LE(0)) | 0; b = (b + tail.readInt32LE(4)) | 0; c = (c + tail.readInt32LE(8)) | 0;
   c = ((c ^ b) - rot(b, 14)) | 0;
   a = ((a ^ c) - rot(c, 11)) | 0;
   b = ((b ^ a) - rot(a, 25)) | 0;
@@ -33,176 +33,174 @@ export function hash32(text) {
   return ((c ^ b) - rot(b, 24)) >>> 0;
 }
 
-/** Luvun alimmat 32 bittiä. Pelin 64-bittiset tunnukset eivät aina mahdu JavaScriptin Numberiin. */
+/** The low 32 bits of a number. The game's 64-bit ids do not always fit in a JavaScript number. */
 export const u32 = v => (typeof v === 'bigint' ? Number(BigInt.asUintN(32, v)) : v >>> 0);
 
-const kokonaisluku = v => (v >= Number.MIN_SAFE_INTEGER && v <= Number.MAX_SAFE_INTEGER ? Number(v) : v);
+const toNumber = v => (v >= Number.MIN_SAFE_INTEGER && v <= Number.MAX_SAFE_INTEGER ? Number(v) : v);
 
-/** NUL-merkkiin päättyvä merkkijono. */
-function teksti(b, o) {
-  return b.toString('latin1', o, b.indexOf(0, o));
-}
+const cString = (b, o) => b.toString('latin1', o, b.indexOf(0, o));
 
-// --- ADF: tallennukset ja paikkakartat -------------------------------------
+// --- ADF: saves and need zone maps -------------------------------------------
 
-const PERUS = new Map([
+const PRIMITIVES = new Map([
   [0x0CA2821D, [1, (b, o) => b.readUInt8(o)]], [0x580D0A62, [1, (b, o) => b.readInt8(o)]],
   [0xD13FCF93, [2, (b, o) => b.readInt16LE(o)]], [0x86D152BD, [2, (b, o) => b.readUInt16LE(o)]],
   [0x192FE633, [4, (b, o) => b.readInt32LE(o)]], [0x075E4E4F, [4, (b, o) => b.readUInt32LE(o)]],
-  [0xAF41354F, [8, (b, o) => kokonaisluku(b.readBigInt64LE(o))]],
-  [0xA139E01F, [8, (b, o) => kokonaisluku(b.readBigUInt64LE(o))]],
+  [0xAF41354F, [8, (b, o) => toNumber(b.readBigInt64LE(o))]],
+  [0xA139E01F, [8, (b, o) => toNumber(b.readBigUInt64LE(o))]],
   [0x7515A207, [4, (b, o) => b.readFloatLE(o)]], [0xC609F663, [8, (b, o) => b.readDoubleLE(o)]],
 ]);
 
-const ADF = Buffer.from(' FDA');
+const ADF_MAGIC = Buffer.from(' FDA');
+const KIND = { struct: 1, pointer: 2, array: 3, inlineArray: 4, enumeration: 8, bitfield: 9 };
 
-/** Lukee ADF-lohkon ensimmäisen instanssin olioiksi ja taulukoiksi. */
+/** Reads the first instance of an ADF block into plain objects and arrays. */
 export function parseAdf(b) {
-  if (!b.subarray(0, 4).equals(ADF)) throw new Error('ei ADF-tiedosto');
-  const [, io, tc, to, , , nc, no] = Array.from({ length: 8 }, (_, i) => b.readUInt32LE(8 + 4 * i));
-  const nimet = [];
-  let p = no + nc;
-  for (let i = 0; i < nc; i++) {
-    const pituus = b[no + i];
-    nimet.push(b.toString('latin1', p, p + pituus));
-    p += pituus + 1;
+  if (!b.subarray(0, 4).equals(ADF_MAGIC)) throw new Error('not an ADF file');
+  const [, instanceAt, typeCount, typesAt, , , nameCount, namesAt] = Array.from({ length: 8 }, (_, i) => b.readUInt32LE(8 + 4 * i));
+  const names = [];
+  let p = namesAt + nameCount;
+  for (let i = 0; i < nameCount; i++) {
+    const length = b[namesAt + i];
+    names.push(b.toString('latin1', p, p + length));
+    p += length + 1;
   }
-  const tyypit = new Map();
-  p = to;
-  for (let i = 0; i < tc; i++) {
-    const laji = b.readUInt32LE(p), koko = b.readUInt32LE(p + 4), tunnus = b.readUInt32LE(p + 12);
-    const alkio = b.readUInt32LE(p + 28), pituus = b.readUInt32LE(p + 32), maara = b.readUInt32LE(p + 36);
-    const jasenet = [];
+  const types = new Map();
+  p = typesAt;
+  for (let i = 0; i < typeCount; i++) {
+    const kind = b.readUInt32LE(p), size = b.readUInt32LE(p + 4), hash = b.readUInt32LE(p + 12);
+    const element = b.readUInt32LE(p + 28), length = b.readUInt32LE(p + 32), count = b.readUInt32LE(p + 36);
+    const members = [];
     p += 40;
-    if (laji === 1) {
-      for (let k = 0; k < maara; k++, p += 32) {
-        jasenet.push([nimet[Number(b.readBigUInt64LE(p))], b.readUInt32LE(p + 8), b.readUInt32LE(p + 16) & 0xFFFFFF]);
+    if (kind === KIND.struct) {
+      for (let k = 0; k < count; k++, p += 32) {
+        members.push([names[Number(b.readBigUInt64LE(p))], b.readUInt32LE(p + 8), b.readUInt32LE(p + 16) & 0xFFFFFF]);
       }
-    } else if (laji === 8) {
-      p += 12 * maara;
+    } else if (kind === KIND.enumeration) {
+      p += 12 * count;
     }
-    tyypit.set(tunnus, { laji, koko, alkio, pituus, jasenet });
+    types.set(hash, { kind, size, element, length, members });
   }
-  const juuri = b.readUInt32LE(io + 4), kanta = b.readUInt32LE(io + 8);
+  const root = b.readUInt32LE(instanceAt + 4), base = b.readUInt32LE(instanceAt + 8);
 
-  function taulukko(t, o, n) {
-    const perus = PERUS.get(t), koko = perus ? perus[0] : tyypit.get(t).koko;
-    return Array.from({ length: n }, (_, i) => arvo(t, o + i * koko));
+  function readArray(type, o, n) {
+    const primitive = PRIMITIVES.get(type), size = primitive ? primitive[0] : types.get(type).size;
+    return Array.from({ length: n }, (_, i) => readValue(type, o + i * size));
   }
-  function arvo(t, o) {
-    const perus = PERUS.get(t);
-    if (perus) return perus[1](b, o);
-    const tyyppi = tyypit.get(t);
-    if (!tyyppi) return null;
-    switch (tyyppi.laji) {
-      case 1: return Object.fromEntries(tyyppi.jasenet.map(([nimi, jt, jo]) => [nimi, arvo(jt, o + jo)]));
-      case 2: { const a = b.readUInt32LE(o); return a ? arvo(tyyppi.alkio, kanta + a) : null; }
-      case 3: return taulukko(tyyppi.alkio, kanta + b.readUInt32LE(o), Number(b.readBigUInt64LE(o + 8)));
-      case 4: return taulukko(tyyppi.alkio, o, tyyppi.pituus);
-      case 8: return b.readInt32LE(o);
-      case 9: return b.readUInt32LE(o);
+  function readValue(hash, o) {
+    const primitive = PRIMITIVES.get(hash);
+    if (primitive) return primitive[1](b, o);
+    const type = types.get(hash);
+    if (!type) return null;
+    switch (type.kind) {
+      case KIND.struct: return Object.fromEntries(type.members.map(([name, t, mo]) => [name, readValue(t, o + mo)]));
+      case KIND.pointer: { const at = b.readUInt32LE(o); return at ? readValue(type.element, base + at) : null; }
+      case KIND.array: return readArray(type.element, base + b.readUInt32LE(o), Number(b.readBigUInt64LE(o + 8)));
+      case KIND.inlineArray: return readArray(type.element, o, type.length);
+      case KIND.enumeration: return b.readInt32LE(o);
+      case KIND.bitfield: return b.readUInt32LE(o);
       default: return null;
     }
   }
-  return arvo(juuri, kanta);
+  return readValue(root, base);
 }
 
-/** Etsii kaikki peräkkäiset ADF-lohkot isommasta tiedostosta. */
+/** Finds every ADF block in a file that holds several in a row. */
 export function splitAdf(b) {
-  const alku = Buffer.from(' FDA\x04'), kohdat = [];
-  for (let p = b.indexOf(alku); p >= 0; p = b.indexOf(alku, p + 4)) kohdat.push(p);
-  return kohdat.map((k, i) => b.subarray(k, kohdat[i + 1] ?? b.length));
+  const magic = Buffer.from(' FDA\x04'), starts = [];
+  for (let p = b.indexOf(magic); p >= 0; p = b.indexOf(magic, p + 4)) starts.push(p);
+  return starts.map((s, i) => b.subarray(s, starts[i + 1] ?? b.length));
 }
 
-/** Purkaa pelin tallennustiedoston (32 tavun otsikko + zlib + ADF). */
-export function readSave(tiedosto) {
-  const raaka = zlib.inflateSync(fs.readFileSync(tiedosto).subarray(32));
-  const alku = raaka.indexOf(ADF);
-  if (alku < 0) throw new Error('tallennuksessa ei ole ADF-lohkoa');
-  return parseAdf(raaka.subarray(alku));
+/** Unpacks a save file (32-byte header + zlib + ADF). */
+export function readSave(file) {
+  const raw = zlib.inflateSync(fs.readFileSync(file).subarray(32));
+  const start = raw.indexOf(ADF_MAGIC);
+  if (start < 0) throw new Error('no ADF block in the save file');
+  return parseAdf(raw.subarray(start));
 }
 
-// --- RTPC: asetuspuut -------------------------------------------------------
+// --- RTPC: settings trees ----------------------------------------------------
 
-/** Palauttaa juurisolmun: { tunnus, arvot: Map, lapset }. */
+/** Returns the root node: { hash, props: Map, children }. */
 export function parseRtpc(b) {
-  if (b.toString('latin1', 0, 4) !== 'RTPC') throw new Error('ei RTPC-tiedosto');
-  function solmu(o) {
-    const data = b.readUInt32LE(o + 4), arvoja = b.readUInt16LE(o + 8), lapsia = b.readUInt16LE(o + 10);
-    const arvot = new Map();
-    for (let i = 0; i < arvoja; i++) {
-      const q = data + 9 * i, tyyppi = b[q + 8];
-      if (tyyppi === 1) arvot.set(b.readUInt32LE(q), b.readUInt32LE(q + 4));
-      else if (tyyppi === 2) arvot.set(b.readUInt32LE(q), b.readFloatLE(q + 4));
-      else if (tyyppi === 3) arvot.set(b.readUInt32LE(q), teksti(b, b.readUInt32LE(q + 4)));
+  if (b.toString('latin1', 0, 4) !== 'RTPC') throw new Error('not an RTPC file');
+  function readNode(o) {
+    const data = b.readUInt32LE(o + 4), propCount = b.readUInt16LE(o + 8), childCount = b.readUInt16LE(o + 10);
+    const props = new Map();
+    for (let i = 0; i < propCount; i++) {
+      const q = data + 9 * i, type = b[q + 8];
+      if (type === 1) props.set(b.readUInt32LE(q), b.readUInt32LE(q + 4));
+      else if (type === 2) props.set(b.readUInt32LE(q), b.readFloatLE(q + 4));
+      else if (type === 3) props.set(b.readUInt32LE(q), cString(b, b.readUInt32LE(q + 4)));
     }
-    const q = (data + 9 * arvoja + 3) & ~3;
-    return { tunnus: b.readUInt32LE(o), arvot, lapset: Array.from({ length: lapsia }, (_, i) => solmu(q + 12 * i)) };
+    const q = (data + 9 * propCount + 3) & ~3;
+    return { hash: b.readUInt32LE(o), props, children: Array.from({ length: childCount }, (_, i) => readNode(q + 12 * i)) };
   }
-  return solmu(8);
+  return readNode(8);
 }
 
-export function* walk(solmu) {
-  yield solmu;
-  for (const lapsi of solmu.lapset) yield* walk(lapsi);
+export function* walk(node) {
+  yield node;
+  for (const child of node.children) yield* walk(child);
 }
 
-// --- SARC ja arkistot -------------------------------------------------------
+// --- SARC and archives -------------------------------------------------------
 
 export function* sarcFiles(b) {
-  const loppu = 16 + b.readUInt32LE(12) - 8;
-  for (let p = 16; p < loppu;) {
+  const end = 16 + b.readUInt32LE(12) - 8;
+  for (let p = 16; p < end;) {
     const n = b.readUInt32LE(p);
     if (n <= 0 || n >= 400) break;
-    const nimi = b.toString('latin1', p + 4, p + 4 + n).split('\0')[0];
-    const o = b.readUInt32LE(p + 4 + n), koko = b.readUInt32LE(p + 8 + n);
-    yield { nimi, data: b.subarray(o, o + koko) };
+    const name = b.toString('latin1', p + 4, p + 4 + n).split('\0')[0];
+    const o = b.readUInt32LE(p + 4 + n), size = b.readUInt32LE(p + 8 + n);
+    yield { name, data: b.subarray(o, o + size) };
     p += 12 + n;
   }
 }
 
 function unpackAaf(b) {
   if (b.toString('latin1', 0, 4) !== 'AAF\0') return b;
-  const osat = [];
+  const parts = [];
   let q = b.indexOf('EWAM') - 12;
   while (q >= 0 && q < b.length - 16 && b.toString('latin1', q + 12, q + 16) === 'EWAM') {
-    const pakattu = b.readUInt32LE(q), askel = b.readUInt32LE(q + 8);
-    osat.push(zlib.inflateRawSync(b.subarray(q + 16, q + 16 + pakattu)));
-    if (!askel) break;
-    q += askel;
+    const packed = b.readUInt32LE(q), step = b.readUInt32LE(q + 8);
+    parts.push(zlib.inflateRawSync(b.subarray(q + 16, q + 16 + packed)));
+    if (!step) break;
+    q += step;
   }
-  return Buffer.concat(osat);
+  return Buffer.concat(parts);
 }
 
-const jarjestys = tab => {
-  const runko = path.basename(tab, '.tab'), numerot = runko.replace(/\D/g, '');
-  return [numerot ? Number(numerot) : -1, runko];
-};
+function archiveOrder(tab) {
+  const stem = path.basename(tab, '.tab'), digits = stem.replace(/\D/g, '');
+  return { number: digits ? Number(digits) : -1, stem };
+}
 
-/** Hakee nimetyt tiedostot pelin arkistoista. Myöhempi arkisto voittaa. Palauttaa Mapin nimi → Buffer. */
-export function readArchived(arkistot, nimet) {
-  const halutut = new Map(nimet.map(n => [hash32(n), n]));
-  const loydetyt = new Map();
-  const tabit = fs.readdirSync(arkistot).filter(f => f.endsWith('.tab'))
-    .map(f => ({ f, j: jarjestys(f) }))
-    .sort((a, b) => a.j[0] - b.j[0] || (a.j[1] < b.j[1] ? -1 : 1));
-  for (const { f } of tabit) {
-    const b = fs.readFileSync(path.join(arkistot, f));
+/** Fetches the named files from the game's archives. A later archive wins. Returns a Map of name → Buffer. */
+export function readArchived(archiveDir, names) {
+  const wanted = new Map(names.map(n => [hash32(n), n]));
+  const found = new Map();
+  const tabs = fs.readdirSync(archiveDir).filter(f => f.endsWith('.tab'))
+    .map(file => ({ file, ...archiveOrder(file) }))
+    .sort((a, b) => a.number - b.number || (a.stem < b.stem ? -1 : 1));
+  for (const { file } of tabs) {
+    const b = fs.readFileSync(path.join(archiveDir, file));
     for (let p = 12; p + 12 <= b.length; p += 12) {
-      const nimi = halutut.get(b.readUInt32LE(p));
-      if (nimi) loydetyt.set(nimi, { arc: f.slice(0, -4) + '.arc', kohta: b.readUInt32LE(p + 4), koko: b.readUInt32LE(p + 8) });
+      const name = wanted.get(b.readUInt32LE(p));
+      if (name) found.set(name, { arc: file.slice(0, -4) + '.arc', offset: b.readUInt32LE(p + 4), size: b.readUInt32LE(p + 8) });
     }
   }
-  const tulos = new Map();
-  for (const [nimi, { arc, kohta, koko }] of loydetyt) {
-    const fd = fs.openSync(path.join(arkistot, arc), 'r');
+  const files = new Map();
+  for (const [name, { arc, offset, size }] of found) {
+    const fd = fs.openSync(path.join(archiveDir, arc), 'r');
     try {
-      const b = Buffer.alloc(koko);
-      fs.readSync(fd, b, 0, koko, kohta);
-      tulos.set(nimi, unpackAaf(b));
+      const b = Buffer.alloc(size);
+      fs.readSync(fd, b, 0, size, offset);
+      files.set(name, unpackAaf(b));
     } finally {
       fs.closeSync(fd);
     }
   }
-  return tulos;
+  return files;
 }

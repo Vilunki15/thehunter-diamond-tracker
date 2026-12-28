@@ -1,4 +1,4 @@
-// Etsii pelin, tallennukset ja karttakuvat koneelta. config.json ohittaa automaattisen haun.
+// Finds the game, the saves and the map images on this computer. config.json overrides the search.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -6,65 +6,65 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const PELI = path.join('steamapps', 'common', 'theHunterCotW');
+const GAME = path.join('steamapps', 'common', 'theHunterCotW');
 
-/** Puuttuva kansio tai tiedosto. Sama koodi kuin Noden omilla virheillä. */
-class EiLoydy extends Error { code = 'ENOENT'; }
+/** A missing folder or file. Uses the same code as Node's own errors. */
+export class NotFound extends Error { code = 'ENOENT'; }
 
-const onKansio = d => fs.statSync(d, { throwIfNoEntry: false })?.isDirectory() ?? false;
-const sisalto = d => (onKansio(d) ? fs.readdirSync(d) : []);
+const isDir = d => fs.statSync(d, { throwIfNoEntry: false })?.isDirectory() ?? false;
+const list = d => (isDir(d) ? fs.readdirSync(d) : []);
 
-function asetukset() {
-  const tiedosto = path.join(ROOT, 'config.json');
-  return fs.existsSync(tiedosto) ? JSON.parse(fs.readFileSync(tiedosto, 'utf8')) : {};
+function config() {
+  const file = path.join(ROOT, 'config.json');
+  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
 }
 
-function steamKirjastot() {
-  const juuret = [];
+function steamLibraries() {
+  const roots = [];
   if (process.platform === 'win32') {
     try {
-      const t = execFileSync('reg', ['query', 'HKCU\\Software\\Valve\\Steam', '/v', 'SteamPath'],
+      const out = execFileSync('reg', ['query', 'HKCU\\Software\\Valve\\Steam', '/v', 'SteamPath'],
         { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
-      const m = /SteamPath\s+REG_SZ\s+(.+)/.exec(t);
-      if (m) juuret.push(m[1].trim());
-    } catch { /* Steamia ei ole rekisterissä */ }
+      const m = /SteamPath\s+REG_SZ\s+(.+)/.exec(out);
+      if (m) roots.push(m[1].trim());
+    } catch { /* Steam is not in the registry */ }
   }
-  juuret.push('C:\\Program Files (x86)\\Steam');
-  return juuret.flatMap(juuri => {
-    const vdf = path.join(juuri, 'steamapps', 'libraryfolders.vdf');
-    const muut = fs.existsSync(vdf)
+  roots.push('C:\\Program Files (x86)\\Steam');
+  return roots.flatMap(root => {
+    const vdf = path.join(root, 'steamapps', 'libraryfolders.vdf');
+    const others = fs.existsSync(vdf)
       ? [...fs.readFileSync(vdf, 'utf8').matchAll(/"path"\s+"([^"]+)"/g)].map(m => m[1].replaceAll('\\\\', '\\'))
       : [];
-    return [juuri, ...muut];
+    return [root, ...others];
   });
 }
 
 export function archiveDir() {
-  const peli = asetukset().game_dir;
-  const kansiot = peli ? [peli] : steamKirjastot().map(k => path.join(k, PELI));
-  const loytyi = kansiot.map(d => path.join(d, 'archives_win64')).find(onKansio);
-  if (!loytyi) throw new EiLoydy('Peliä ei löytynyt. Lisää config.json-tiedostoon "game_dir".');
-  return loytyi;
+  const game = config().game_dir;
+  const candidates = game ? [game] : steamLibraries().map(lib => path.join(lib, GAME));
+  const found = candidates.map(d => path.join(d, 'archives_win64')).find(isDir);
+  if (!found) throw new NotFound('The game was not found. Add "game_dir" to config.json.');
+  return found;
 }
 
 export function savesDir() {
-  const oma = asetukset().saves_dir;
-  if (oma) return oma;
-  const loydetyt = [];
+  const own = config().saves_dir;
+  if (own) return own;
+  const found = [];
   for (const docs of ['Documents', path.join('OneDrive', 'Documents'), path.join('OneDrive', 'Tiedostot')]) {
-    const juuri = path.join(os.homedir(), docs, 'Avalanche Studios', 'COTW', 'Saves');
-    for (const pelaaja of sisalto(juuri)) {
-      const d = path.join(juuri, pelaaja);
-      const ajat = sisalto(d).filter(f => f.startsWith('animal_population_')).map(f => fs.statSync(path.join(d, f)).mtimeMs);
-      if (ajat.length) loydetyt.push({ d, aika: Math.max(...ajat) });
+    const root = path.join(os.homedir(), docs, 'Avalanche Studios', 'COTW', 'Saves');
+    for (const player of list(root)) {
+      const dir = path.join(root, player);
+      const times = list(dir).filter(f => f.startsWith('animal_population_')).map(f => fs.statSync(path.join(dir, f)).mtimeMs);
+      if (times.length) found.push({ dir, time: Math.max(...times) });
     }
   }
-  if (!loydetyt.length) throw new EiLoydy('Tallennuksia ei löytynyt. Lisää config.json-tiedostoon "saves_dir".');
-  return loydetyt.sort((a, b) => b.aika - a.aika)[0].d;
+  if (!found.length) throw new NotFound('No saves were found. Add "saves_dir" to config.json.');
+  return found.sort((a, b) => b.time - a.time)[0].dir;
 }
 
-/** Karttakuvat tulevat Animal Population Scannerin kansiosta. Ilman niitä tausta on tyhjä. */
+/** The map images come from the Animal Population Scanner folder. Without them the background is empty. */
 export function mapsDir() {
-  return [asetukset().maps_dir, path.join(path.dirname(ROOT), 'AnimalPopulationScanner', 'data', 'Maps')]
-    .find(d => d && onKansio(d)) ?? null;
+  return [config().maps_dir, path.join(path.dirname(ROOT), 'AnimalPopulationScanner', 'data', 'Maps')]
+    .find(d => d && isDir(d)) ?? null;
 }
