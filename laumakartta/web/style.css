@@ -1,0 +1,62 @@
+:root {
+  --pohja: #14181a; --paneeli: #1c2225; --reuna: #323b40; --teksti: #e8ecea; --himmea: #9fabab;
+  --korostus: #e8a33d; --timantti: #6fd3ff; --go: #ff6fd0; --hyva: #f2d25c; --sina: #ff4b4b;
+  color-scheme: dark; font: 14px/1.45 "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; height: 100vh; display: grid; grid-template-columns: 380px 1fr; background: var(--pohja); color: var(--teksti); overflow: hidden; }
+aside { display: flex; flex-direction: column; min-height: 0; background: var(--paneeli); border-right: 1px solid var(--reuna); }
+header { padding: 14px 14px 0; display: grid; gap: 10px; }
+#kartta { font-size: 18px; font-weight: 600; }
+select, button { font: inherit; color: inherit; background: #262e32; border: 1px solid var(--reuna); border-radius: 6px; padding: 6px 10px; min-width: 0; }
+button { cursor: pointer; }
+button:hover, select:hover { border-color: #56646b; }
+:focus-visible { outline: 2px solid var(--korostus); outline-offset: 1px; }
+#tila { margin: 0; color: var(--himmea); font-size: 13px; }
+#tila.virhe { color: #ff9d8a; }
+.kello { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; }
+.kello output { font-variant-numeric: tabular-nums; font-weight: 600; }
+.kello input { width: 100%; accent-color: var(--korostus); }
+.rivi { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+nav { display: flex; border-bottom: 1px solid var(--reuna); margin: 0 -14px; padding: 0 8px; }
+nav button { flex: 1; border: 0; background: none; border-radius: 0; padding: 8px 4px; color: var(--himmea); border-bottom: 2px solid transparent; white-space: nowrap; }
+nav button[aria-selected=true] { color: var(--teksti); border-bottom-color: var(--korostus); }
+#lista { overflow-y: auto; flex: 1; padding: 8px; }
+#lista > p { color: var(--himmea); padding: 4px 8px; margin: 0; }
+.kohta { display: block; width: 100%; text-align: left; background: none; border: 1px solid transparent; border-radius: 6px; padding: 7px 8px; }
+.kohta:hover { background: #262e32; }
+.kohta.valittu { background: #33322a; border-color: var(--korostus); }
+.kohta b { font-weight: 600; }
+.kohta small, .himmea { color: var(--himmea); font-size: 12.5px; }
+.kohta .yla { display: flex; justify-content: space-between; gap: 8px; }
+.alue { border-bottom: 1px solid var(--reuna); padding: 6px 0; }
+.alue .kohta .yla b { font-size: 15px; }
+.alue .elain { padding-left: 34px; }
+.nro { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--korostus); color: #1b1405; font-weight: 700; font-size: 12px; margin-right: 6px; }
+.merkki { display: inline-block; width: 10px; height: 10px; margin-right: 7px; background: var(--hyva); border-radius: 50%; }
+.merkki.timantti { background: var(--timantti); border-radius: 1px; transform: rotate(45deg) scale(.9); }
+.merkki.great { background: var(--go); border-radius: 0; clip-path: polygon(50% 0, 63% 36%, 100% 38%, 71% 60%, 81% 100%, 50% 77%, 19% 100%, 29% 60%, 0 38%, 37% 36%); width: 13px; height: 13px; margin-right: 5px; }
+.merkki.tyhja { background: #56646b; transform: scale(.6); }
+main { position: relative; min-width: 0; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+canvas.vetaa { cursor: grabbing; }
+#vihje { position: absolute; pointer-events: none; background: #0d1011ee; border: 1px solid var(--reuna); border-radius: 6px; padding: 6px 9px; max-width: 280px; white-space: pre-line; font-size: 13px; }
+#lauma { position: absolute; top: 12px; right: 12px; width: 330px; max-height: calc(100% - 80px); overflow-y: auto; background: #1c2225f2; border: 1px solid var(--reuna); border-radius: 8px; padding: 12px 14px; }
+#lauma h2 { margin: 0 32px 2px 0; font-size: 17px; }
+#lauma h3 { margin: 12px 0 4px; font-size: 13px; color: var(--himmea); font-weight: 600; }
+#lauma .sulje { position: absolute; top: 8px; right: 8px; padding: 2px 9px; }
+#lauma table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+#lauma td { padding: 4px 6px 4px 0; vertical-align: top; border-top: 1px solid #2a3236; }
+#lauma td:last-child { padding-right: 0; }
+#lauma tr.nyt td { background: #33322a; }
+#lauma .oik { text-align: right; }
+#lauma .linkki { background: none; border: 0; padding: 0; color: var(--timantti); text-decoration: underline; text-align: left; }
+.huom { color: var(--hyva); margin: 6px 0; font-size: 13px; }
+.selite { position: absolute; left: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; background: #1c2225e6; border: 1px solid var(--reuna); border-radius: 8px; padding: 7px 12px; font-size: 13px; max-width: calc(100% - 24px); }
+.selite button { padding: 3px 9px; }
+.selite input { accent-color: var(--korostus); vertical-align: -2px; }
+.avain i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; background: var(--hyva); }
+.avain .ti { background: var(--timantti); border-radius: 1px; transform: rotate(45deg) scale(.9); }
+.avain .go { background: var(--go); border-radius: 0; clip-path: polygon(50% 0, 63% 36%, 100% 38%, 71% 60%, 81% 100%, 50% 77%, 19% 100%, 29% 60%, 0 38%, 37% 36%); width: 13px; height: 13px; }
+.avain .si { background: var(--sina); }
+@media (max-width: 900px) { body { grid-template-columns: 1fr; grid-template-rows: 45vh 1fr; } main { order: -1; } aside { border-right: 0; } #lauma { width: min(330px, calc(100% - 24px)); } }

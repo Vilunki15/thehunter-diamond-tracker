@@ -1,0 +1,5 @@
+# Koneen omat asetukset ja pelistä puretut tiedot
+config.json
+cache/
+__pycache__/
+*.pyc

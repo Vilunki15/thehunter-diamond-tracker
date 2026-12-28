@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Laumakartta</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<aside>
+  <header>
+    <select id="kartta" aria-label="Kartta"></select>
+    <p id="tila" role="status"></p>
+    <div class="kello">
+      <label for="tunti">Kello <output id="tuntiteksti"></output></label>
+      <input id="tunti" type="range" min="0" max="23.99" step="any">
+      <button id="pelinkello" type="button" title="Käytä tallennuksen kellonaikaa">Pelin kello</button>
+    </div>
+    <div class="rivi">
+      <select id="laji" aria-label="Laji"></select>
+      <select id="raja" aria-label="Mitkä eläimet ovat hyviä">
+        <option value="90">Vain timantit</option>
+        <option value="80" selected>Vähintään 80 %</option>
+        <option value="70">Vähintään 70 %</option>
+      </select>
+    </div>
+    <nav role="tablist">
+      <button role="tab" id="t-alueet" aria-selected="true" aria-controls="lista">Hyvät alueet</button>
+      <button role="tab" id="t-elaimet" aria-selected="false" aria-controls="lista">Parhaat eläimet</button>
+      <button role="tab" id="t-laumat" aria-selected="false" aria-controls="lista">Kaikki laumat</button>
+    </nav>
+  </header>
+  <div id="lista" role="tabpanel"></div>
+</aside>
+<main>
+  <canvas id="kanvas" aria-label="Kartta"></canvas>
+  <div id="vihje" hidden></div>
+  <section id="lauma" hidden aria-label="Valittu lauma"></section>
+  <div class="selite">
+    <button id="kokokartta" type="button">Koko kartta</button>
+    <label><input type="checkbox" id="n-alueet" checked> Hyvät alueet</label>
+    <label><input type="checkbox" id="n-merkit" checked> Hyvät laumat nyt</label>
+    <label><input type="checkbox" id="n-loydetyt"> Löytämäsi paikat</label>
+    <span class="avain"><i class="go"></i>Great One</span>
+    <span class="avain"><i class="ti"></i>Timantti</span>
+    <span class="avain"><i class="hy"></i>Muu hyvä</span>
+    <span class="avain"><i class="si"></i>Sinä</span>
+  </div>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>
