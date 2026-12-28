@@ -1,5 +1,3 @@
-# Koneen omat asetukset ja pelistä puretut tiedot
+# Koneen omat asetukset
 config.json
-cache/
-__pycache__/
-*.pyc
+node_modules/

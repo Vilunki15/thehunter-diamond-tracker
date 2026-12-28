@@ -1,0 +1,12 @@
+{
+  "name": "thehunter-diamond-tracker",
+  "version": "1.0.0",
+  "description": "Näyttää theHunter: Call of the Wild -pelin laumat ja hyvien eläinten alueet kartalla.",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  }
+}

@@ -1,13 +1,16 @@
-# COTW-laumakartta
+# theHunter Diamond Tracker
 
 Näyttää theHunter: Call of the Wild -pelin laumojen paikat kartalla ja alueet, joilla on hyviä eläimiä.
 Työkalu **vain lukee** pelin ja tallennusten tiedostoja. Se ei muuta niitä eikä koske käynnissä olevaan peliin.
 
 ## Käynnistys
 
-Kaksoisnapsauta `kaynnista.bat`. Kartta aukeaa selaimeen. Sulje musta ikkuna, kun lopetat.
+1. Asenna [Node.js](https://nodejs.org) (versio 20 tai uudempi), jos sitä ei vielä ole.
+2. Kaksoisnapsauta `kaynnista.bat`. Kartta aukeaa selaimeen. Sulje musta ikkuna, kun lopetat.
 
-Tarvitset Python 3.10:n tai uudemman. Muita asennuksia ei ole.
+`npm install` -vaihetta ei tarvita, koska ulkoisia paketteja ei ole. Komentoriviltä sama onnistuu komennolla `npm start`.
+
+Palvelin kuuntelee vain omaa konettasi (`127.0.0.1`), joten muut eivät pääse siihen verkosta.
 
 ## Mitä näet
 
@@ -47,9 +50,11 @@ Karttakuvat luetaan Animal Population Scannerin kansiosta, eivätkä ne kuulu t�
 
 ## Kehitys
 
-- `laumakartta/formats.py` lukee pelin tiedostomuodot.
-- `laumakartta/gamedata.py` hakee lajit, päivärytmit ja paikat pelin arkistoista.
-- `laumakartta/saves.py` yhdistää ne tallennuksiin.
-- `laumakartta/web/` on käyttöliittymä.
+- `server.js` käynnistää palvelimen ja avaa selaimen.
+- `src/server.js` vastaa selaimen pyyntöihin.
+- `src/formats.js` lukee pelin tiedostomuodot.
+- `src/gamedata.js` hakee lajit, päivärytmit ja paikat pelin arkistoista.
+- `src/saves.js` yhdistää ne tallennuksiin.
+- `public/` on käyttöliittymä.
 
-Testit: `python -m unittest discover tests`
+Testit: `npm test`
