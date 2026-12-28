@@ -1,18 +1,23 @@
 // The game's own data: score ranges, daily schedules and need zone locations.
 import { hash32 as h, parseAdf, parseRtpc, readArchived, sarcFiles, splitAdf, u32, walk } from './formats.js';
 import { archiveDir, NotFound } from './paths.js';
+import { namedReserves } from './reserves.js';
 
 const TILE = 32;             // metres
 const GRID = 256;            // tiles per side
 const CACHED_RESERVES = 4;
 export const NEEDS = { 1: 'eat', 2: 'drink', 3: 'rest' };
 
-const CLASS = 0x1473B179, NAME = 0xD31AB684, TYPE_ID = 0x19B8918C;
+const CLASS = 0x1473B179, NAME = 0xD31AB684, TYPE_ID = 0x19B8918C, FUR_NAME = 0xF336B29F;
 const SLOTS = Array.from({ length: 16 }, (_, i) => h(`schedule_${i}`));
 const DISPLAY_NAMES = {
   eu_rabbit: 'European rabbit', eu_hare: 'European hare', eu_bison: 'European bison', prong_horn: 'Pronghorn',
   pere_davids_deer: "Père David's deer", rockymountain_elk: 'Rocky Mountain elk',
-  sidestriped_jackal: 'Side-striped jackal', green_wing_teal: 'Green-winged teal',
+  sidestriped_jackal: 'Side-striped jackal', green_wing_teal: 'Green-winged teal', rio_grande_turkey: 'Rio Grande turkey',
+  north_american_beaver: 'North American beaver', south_american_tapir: 'South American tapir',
+  // furs
+  blackgold: 'Black gold', blondfaced: 'Blond-faced', lightgreyleucistic: 'Light grey leucistic',
+  melanisticcharcoal: 'Melanistic charcoal', nomarkings: 'No markings', purplegrey: 'Purple grey',
 };
 
 export function displayName(key) {
@@ -22,7 +27,28 @@ export function displayName(key) {
 
 let speciesCache = null;
 
-/** Map of type id → { key, lo, hi }. lo–hi is the species' score range, males and females together. */
+/**
+ * The furs of one gender with their shares, in the game's own order: the order decides which fur a seed gives.
+ * Great Ones have furs of their own, which are left out.
+ */
+function furs(node, gender) {
+  const list = [...walk(node)].map(n => n.props)
+    .filter(p => p.get(CLASS) === 'SAnimalTypeVisualVariation' && !p.get(h('is_great_one_specific'))
+      && [0, gender].includes(p.get(h('gender')) ?? 0))
+    .map(p => ({ name: (p.get(FUR_NAME) ?? '').replace('animal_visual_variation_', ''), weight: p.get(h('probability')) ?? 0 }))
+    .filter(f => f.weight > 0);
+  const total = list.reduce((s, f) => s + f.weight, 0);
+  return list.map(f => ({ name: f.name, share: f.weight / total }));
+}
+
+/** The fur that the game draws from an animal's seed. */
+export function pickFur(list, seed) {
+  const roll = ((Math.imul(seed, 214013) + 2531011) >>> 16 & 0x7FFF) / 0x8000;
+  let sum = 0;
+  return list.find(f => (sum += f.share) >= roll) ?? list.at(-1);
+}
+
+/** Map of type id → { key, lo, hi, furs }. lo–hi is the species' score range, males and females together. */
 export function species() {
   if (speciesCache) return speciesCache;
   const file = 'global/global_animal_types.bl';
@@ -40,16 +66,36 @@ export function species() {
       key: node.props.get(NAME),
       lo: ranges.length ? Math.min(...ranges.map(r => r[0])) : 0,
       hi: ranges.length ? Math.max(...ranges.map(r => r[1])) : 0,
+      furs: { 1: furs(node, 1), 2: furs(node, 2) },
     });
   }
   return (speciesCache = result);
 }
 
-/** The game's medal limits: diamond 90 %, gold 60 % and silver 20 % of the species' score range. */
+/**
+ * The game's medal limits: diamond 90 %, gold 60 % and silver 20 % of the species' score range, cut to two decimals.
+ * The game counts with 32-bit numbers, and so must this: otherwise some limits are off by 0.01.
+ */
 export function medalLimits({ lo, hi }) {
-  const limit = q => Math.floor(100 * (lo + q * (hi - lo))) / 100;
+  const f = Math.fround;
+  const limit = q => f(Math.floor(f(f(f(f(q) * f(hi - lo)) + lo) * 100)) * f(0.01));
   return { diamond: limit(0.9), gold: limit(0.6), silver: limit(0.2) };
 }
+
+let populationKeys = null;
+
+/** The species of a population that the reserve no longer has. The same id is used on every reserve. */
+export function populationKey(hash) {
+  if (!populationKeys) {
+    populationKeys = new Map();
+    const names = namedReserves().map(id => `settings/hp_settings/reserve_${id}.bin`);
+    for (const data of readArchived(archiveDir(), names).values()) {
+      for (const node of populationNodes(data)) populationKeys.set(node.hash, species().get(node.props.get(h('animal_type_id')))?.key);
+    }
+  }
+  return populationKeys.get(hash);
+}
+const populationNodes = data => parseRtpc(data).children.find(n => n.hash === h('populations'))?.children ?? [];
 
 const reserveCache = new Map();
 
@@ -66,9 +112,8 @@ function readReserve(id) {
   const file = `settings/hp_settings/reserve_${id}`;
   const files = readArchived(archiveDir(), [`${file}.bin`, `${file}.bl`]);
   if (files.size < 2) throw new NotFound('the game files do not have this reserve');
-  const populations = parseRtpc(files.get(`${file}.bin`)).children.find(n => n.hash === h('populations'));
   const speciesHere = new Map();
-  for (const node of populations?.children ?? []) {
+  for (const node of populationNodes(files.get(`${file}.bin`))) {
     const slots = new Map([...walk(node)].filter(n => SLOTS.includes(n.hash))
       .map(n => [n.hash, { start: n.props.get(h('start_time')) ?? 0, need: n.props.get(h('need_type')) ?? 0 }]));
     speciesHere.set(node.hash, {

@@ -19,11 +19,12 @@
     </div>
     <div class="row">
       <select id="species" aria-label="Species"></select>
-      <select id="threshold" aria-label="Which animals to look for">
-        <option value="90">Diamonds only</option>
-        <option value="80" selected>80% or better</option>
-        <option value="70">70% or better</option>
-        <option value="0">Any animal</option>
+      <select id="filter" aria-label="Which animals to look for">
+        <option value="diamond" data-text="Diamonds only"></option>
+        <option value="fur" data-text="Rare furs only"></option>
+        <option value="80" data-text="80% or better" selected></option>
+        <option value="70" data-text="70% or better"></option>
+        <option value="0" data-text="Any animal"></option>
       </select>
     </div>
     <nav role="tablist">
@@ -46,6 +47,7 @@
     <label><input type="checkbox" id="l-found"> Zones you have found</label>
     <span class="key"><i class="great"></i>Great One</span>
     <span class="key"><i class="diamond"></i>Diamond</span>
+    <span class="key"><i class="fur"></i>Rare fur</span>
     <span class="key"><i class="good"></i>Other</span>
     <span class="key"><i class="you"></i>You</span>
   </div>

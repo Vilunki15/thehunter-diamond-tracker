@@ -19,14 +19,17 @@ The server listens to your own computer only (`127.0.0.1`), so nobody else on th
   - *At 15:19* shows what is there at the time on the clock.
   - The strip shows the whole day at that spot: the colour is the need, and a taller bar means more or better animals.
 - **Areas:** good herds that live within 800 metres of each other.
-- **Animals:** every animal above the limit, best first.
+- **Animals:** every animal of your choice, best first.
 - **Herds:** every herd of the chosen species.
 - **Selected herd:** its places, hours, distance from you, and the other herds that use the same places.
 - **Clock:** move the slider and the markers move to the places of that hour.
 
-To hunt a certain species, choose it and set the limit to *Any animal*.
+Choose a species, and what to look for: diamonds, rare furs, 80% or better, 70% or better, or any animal. The number after each choice tells how many there are.
+If there are fewer than five, the list goes on with the ten next best animals.
 
-A Great One is worth 10 points, a diamond 5 and any other listed animal 1. The percentage is the animal's place on the medal scale of its species: diamond starts at 90%, gold at 60% and silver at 20%.
+A Great One is worth 10 points, a diamond or a rare fur 5 and any other listed animal 1. The percentage is the animal's place on the medal scale of its species: diamond starts at 90%, gold at 60% and silver at 20%.
+
+A rare fur is one that fewer than one animal in a hundred has. The odds are shown after its name, for example *Albino (1 in 2,000)*.
 
 The map updates by itself when the game saves.
 
@@ -37,14 +40,23 @@ The map updates by itself when the game saves.
 - Your own position is the last saved one, not live.
 - The places of some rabbits are not known, because they live in burrows.
 - The game may create the waterfowl herds anew when the reserve loads.
-- Rare furs are not shown.
+- The special furs of Great Ones are not told.
+
+### Differences from Animal Population Scanner
+
+Both read the same saves, but the numbers can differ a little:
+
+- **Diamonds:** this tool counts the limits from the game's files just as the game does. The scanner has its own list, where the limits of some species are rounded down or out of date, so it can show a gold as a diamond.
+- **Rare furs:** some species have got new furs that the scanner's list does not know.
+- **Species changed by a game update:** the scanner shows the old animals. This tool names them but leaves them out, because the game replaces them.
 
 ## Game updates
 
 The tool reads species, score limits, schedules and places from your installed game each time it starts, so ordinary updates need no changes here. After an update you may see:
 
 - **"place not known"** for some herds: the update changed the map after your save was made.
-- **"saved by an older version"**: the medals of that species are hidden, because its score scale may have changed.
+- **"Not shown: …"**: the update changed that species. The game replaces its animals when you next play on the reserve, so the saved ones are no use.
+- **"New here after a game update: …"**: play on the reserve once, and the map shows the new species too.
 - **"Reserve 23"**: a new reserve works, but its name and background picture are missing until they are added to `src/reserves.js`.
 
 If an update changes the file format itself, the page shows an error and `npm test` tells which part broke. Your saves are safe in every case.
@@ -68,7 +80,7 @@ The map pictures are read from the Animal Population Scanner folder. They are no
 - `server.js` starts the server and opens the browser.
 - `src/server.js` answers the browser's requests.
 - `src/formats.js` reads the game's file formats.
-- `src/gamedata.js` gets the species, schedules and places from the game's archives.
+- `src/gamedata.js` gets the species, furs, schedules and places from the game's archives.
 - `src/saves.js` combines them with your saves.
 - `public/places.js` finds the areas and the spots.
 - `public/app.js` is the user interface.

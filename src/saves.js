@@ -2,12 +2,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { readSave, u32 } from './formats.js';
-import { displayName, medalLimits, NEEDS, reserve, species } from './gamedata.js';
+import { displayName, medalLimits, NEEDS, pickFur, populationKey, reserve, species } from './gamedata.js';
 import { mapsDir, savesDir } from './paths.js';
 import { isNamed, reserveInfo } from './reserves.js';
 
 // Observed by the author of Animal Population Scanner: waterfowl are often created anew when a reserve loads.
 const WATERFOWL = ['goose', 'mallard', 'teal', 'wigeon', 'duck', 'goldeneye', 'gadwall', 'pintail'];
+
+const RARE = 0.01;   // a fur that fewer than one animal in a hundred has
 
 const savePath = name => path.join(savesDir(), name);
 const populationFile = id => `animal_population_${id}`;
@@ -46,12 +48,19 @@ export function rate(score, great, { lo, hi }, limits) {
   return { medal: Object.keys(limits).find(m => score >= limits[m]) ?? '', pct };
 }
 
-function readAnimal(a, outdated, type, limits) {
-  const flags = a.FeatureModifiers?.Flags ?? a.IsGreatOne ?? 0;
-  const { medal, pct } = outdated ? { medal: '', pct: 0 } : rate(a.Score, Boolean(flags & 1), type, limits);
+/** A rare fur as { fur, odds }: one animal in `odds` has it. Nothing for ordinary furs. */
+export function rareFur(furs, seed) {
+  const fur = Number.isInteger(seed) ? pickFur(furs ?? [], seed) : null;
+  return fur && fur.share < RARE ? { fur: displayName(fur.name || 'rare'), odds: Math.round(1 / fur.share) } : {};
+}
+
+function readAnimal(a, type, limits) {
+  const flags = a.FeatureModifiers?.Flags ?? a.IsGreatOne ?? 0, great = Boolean(flags & 1);
+  const { medal, pct } = rate(a.Score, great, type, limits);
   return {
     male: a.Gender === 1, kg: round(a.Weight, 2), score: round(a.Score, 1),
-    medal, pct: round(pct, 1), atypical: Boolean(flags & 2),
+    medal, pct: Math.floor(pct * 10) / 10, atypical: Boolean(flags & 2),
+    ...(great ? {} : rareFur(type.furs[a.Gender], a.VisualVariationSeed)),
   };
 }
 
@@ -63,25 +72,30 @@ export function load(id) {
   const world = reserve(id), types = species();
   const doc = readSave(savePath(populationFile(id)));
   const found = foundZones(id), { clock, position } = playerInfo(id);
-  const zones = {}, list = [];
+  const zones = {}, list = [], replaced = [], unseen = new Set(world.species.keys());
   for (const pop of doc.Populations ?? []) {
-    const meta = world.species.get(u32(pop.NameHashId)), type = types.get(meta?.typeId);
-    if (!type || !pop.Groups.length) continue;
+    const hash = u32(pop.NameHashId), meta = world.species.get(hash), type = types.get(meta?.typeId);
+    unseen.delete(hash);
+    if (!pop.Groups.length) continue;
+    // The game uses a saved population only when its revision is the current one. Otherwise it makes new herds.
+    if (!type || pop.Revision !== meta.revision) {
+      const animals = pop.Groups.reduce((n, g) => n + g.Animals.length, 0);
+      replaced.push({ name: displayName(type?.key ?? populationKey(hash) ?? 'unknown species'), animals });
+      continue;
+    }
     const limits = medalLimits(type);
-    // An old population may use another score scale, so its medals cannot be judged.
-    const outdated = pop.Revision !== meta.revision;
     const herds = pop.Groups.map(g => {
       const route = g.NeedZonePathGuids.map(u32);
       for (const z of route) {
         if (!(z in zones) && world.zones.has(z)) zones[z] = { ...world.zones.get(z), found: found.has(z) };
       }
-      return { animals: g.Animals.map(a => readAnimal(a, outdated, type, limits)).sort(bestFirst), zones: route };
+      return { animals: g.Animals.map(a => readAnimal(a, type, limits)).sort(bestFirst), zones: route };
     });
     const key = type.key || '?';
     list.push({
       key, name: displayName(key),
       schedule: meta.schedule.map(s => ({ start: s.start, need: NEEDS[s.need] ?? '?' })),
-      diamondScore: limits.diamond, outdated,
+      diamondScore: round(limits.diamond, 2),
       recreated: WATERFOWL.some(w => key.includes(w)),
       herds,
     });
@@ -90,6 +104,7 @@ export function load(id) {
   const { name, image, ox, oz, scale } = reserveInfo(id);
   return {
     id, name, stamp: version, species: list, zones, clock, player: position,
+    replaced, added: [...unseen].map(hash => displayName(types.get(world.species.get(hash).typeId)?.key ?? 'unknown species')),
     savedAt: modified(savePath(populationFile(id))) / 1000,
     image: image && mapsDir() ? { ox, oz, scale } : null,
   };

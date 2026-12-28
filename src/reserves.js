@@ -25,4 +25,5 @@ const RESERVES = new Map([
 
 /** A reserve that a game update adds still works: it only lacks its name and background image. */
 export const isNamed = id => RESERVES.has(id);
+export const namedReserves = () => [...RESERVES.keys()];
 export const reserveInfo = id => RESERVES.get(id) ?? { name: `Reserve ${id}`, image: null, ox: 0, oz: 0, scale: 0 };

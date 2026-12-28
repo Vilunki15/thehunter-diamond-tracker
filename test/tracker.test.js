@@ -6,8 +6,8 @@ import http from 'node:http';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { findAreas, slotAt, SPOT_RADIUS, spotFinder } from '../public/places.js';
-import { hash32, u32 } from '../src/formats.js';
-import { medalLimits } from '../src/gamedata.js';
+import { hash32, readSave, u32 } from '../src/formats.js';
+import { medalLimits, pickFur, reserve, species } from '../src/gamedata.js';
 import { archiveDir, savesDir } from '../src/paths.js';
 import * as saves from '../src/saves.js';
 import { serve } from '../src/server.js';
@@ -27,11 +27,31 @@ describe('calculations', () => {
 
   test('medal limits', () => {
     const fallowDeer = { lo: 63.435, hi: 270.728 }, limits = medalLimits(fallowDeer);
-    assert.equal(limits.diamond, 249.99);
+    assert.equal(limits.diamond.toFixed(2), '249.99');
     assert.equal(saves.rate(255, false, fallowDeer, limits).medal, 'diamond');
     assert.equal(saves.rate(226.5, false, fallowDeer, limits).medal, 'gold');
     assert.deepEqual(saves.rate(0, false, fallowDeer, limits), { medal: '', pct: 0 });
     assert.deepEqual(saves.rate(100, true, fallowDeer, limits), { medal: 'great one', pct: 100 });
+  });
+
+  test('medal limits are counted with 32-bit numbers, as the game does', () => {
+    const f = Math.fround, limit = (lo, hi) => Number(medalLimits({ lo: f(lo), hi: f(hi) }).diamond.toFixed(2));
+    assert.equal(limit(0.8, 2.1), 1.97, 'eastern cottontail rabbit: 64-bit numbers give 1.96');
+    assert.equal(limit(1.5, 5), 4.64, 'western capercaillie: 64-bit numbers give 4.65');
+    assert.equal(limit(3, 4.8), 4.62, 'wild turkey');
+  });
+
+  test('the seed gives the fur, and only the rare ones are told', () => {
+    const furs = [{ name: 'piebald', share: 0.005 }, { name: 'brown', share: 0.9945 }, { name: 'albino', share: 0.0005 }];
+    const roll = seed => ((Math.imul(seed, 214013) + 2531011) >>> 16 & 0x7FFF) / 0x8000;
+    const seedOf = isIn => { let seed = 0; while (!isIn(roll(seed))) seed++; return seed; };
+    const low = seedOf(r => r < 0.005), middle = seedOf(r => r > 0.1 && r < 0.9), high = seedOf(r => r > 0.9996);
+    assert.deepEqual([low, middle, high].map(s => pickFur(furs, s).name), ['piebald', 'brown', 'albino']);
+    assert.deepEqual(saves.rareFur(furs, low), { fur: 'Piebald', odds: 200 });
+    assert.deepEqual(saves.rareFur(furs, middle), {});
+    assert.deepEqual(saves.rareFur(furs, high), { fur: 'Albino', odds: 2000 });
+    assert.deepEqual(saves.rareFur(furs, undefined), {}, 'an old save may lack the seed');
+    assert.deepEqual(saves.rareFur([], 1), {});
   });
 });
 
@@ -133,6 +153,27 @@ describe('the game files', { skip: !hasGame && 'the game or its saves were not f
       }
     }
     assert.deepEqual(digests(), before);
+  });
+
+  test('every animal of the save is shown or named as replaced', () => {
+    for (const { id, name } of saves.available()) {
+      const doc = readSave(path.join(savesDir(), `animal_population_${id}`)), d = saves.load(id);
+      const saved = doc.Populations.flatMap(p => p.Groups).reduce((n, g) => n + g.Animals.length, 0);
+      const shown = d.species.flatMap(s => s.herds).reduce((n, h) => n + h.animals.length, 0);
+      assert.equal(shown + d.replaced.reduce((n, r) => n + r.animals, 0), saved, name);
+      assert.ok(d.replaced.every(r => r.name !== 'Unknown species'), name);
+      assert.equal(new Set(doc.Populations.map(p => u32(p.NameHashId))).size, doc.Populations.length, name);
+      assert.ok(d.added.length <= reserve(id).species.size, name);
+    }
+  });
+
+  test('the fur shares of each gender add up to one', () => {
+    const lists = [...species().values()].flatMap(t => Object.values(t.furs)).filter(l => l.length);
+    assert.ok(lists.length > 100);
+    for (const list of lists) {
+      assert.ok(Math.abs(list.reduce((s, f) => s + f.share, 0) - 1) < 1e-9);
+      assert.ok(list.every(f => f.name), 'each fur has a name');
+    }
   });
 
   test('the herds of a spot really are there during its hours', () => {
