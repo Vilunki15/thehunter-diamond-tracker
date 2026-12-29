@@ -25,16 +25,12 @@ If the game or the saves are not found, see "Settings" in README.md.
 
 async function nodeZip() {
   const name = `node-${NODE.version}-win-x64`, file = path.join(DIST, `${name}.zip`);
-  if (!fs.existsSync(file)) {
-    console.log(`Downloading ${name}...`);
-    const answer = await fetch(`https://nodejs.org/dist/${NODE.version}/${name}.zip`);
-    if (!answer.ok) throw new Error(`nodejs.org answered ${answer.status}`);
-    fs.writeFileSync(file, Buffer.from(await answer.arrayBuffer()));
-  }
-  if (createHash('sha256').update(fs.readFileSync(file)).digest('hex') !== NODE.sha256) {
-    fs.rmSync(file);
-    throw new Error('The downloaded Node.js is not the expected one. Try again.');
-  }
+  console.log(`Downloading ${name}...`);
+  const answer = await fetch(`https://nodejs.org/dist/${NODE.version}/${name}.zip`);
+  if (!answer.ok) throw new Error(`nodejs.org answered ${answer.status}`);
+  const zip = Buffer.from(await answer.arrayBuffer());
+  if (createHash('sha256').update(zip).digest('hex') !== NODE.sha256) throw new Error('The downloaded Node.js is not the expected one. Try again.');
+  fs.writeFileSync(file, zip);
   return { file, name };
 }
 
@@ -44,6 +40,7 @@ fs.rmSync(FOLDER, { recursive: true, force: true });
 fs.mkdirSync(path.join(FOLDER, 'node'), { recursive: true });
 for (const f of FILES) fs.cpSync(path.join(ROOT, f), path.join(FOLDER, f), { recursive: true });
 execFileSync(TAR, ['-xf', file, '-C', path.join(FOLDER, 'node'), '--strip-components', '1', `${name}/node.exe`, `${name}/LICENSE`]);
+fs.rmSync(file);   // only node.exe and its license are needed from it
 fs.writeFileSync(path.join(FOLDER, 'READ ME FIRST.txt'), READ_ME.replaceAll('\n', '\r\n'));
 
 const { version } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')), zip = path.join(DIST, `${NAME}-${version}.zip`);
