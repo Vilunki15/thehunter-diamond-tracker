@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { holes } from './borders.js';
 import { readSave, u32 } from './formats.js';
-import { displayName, medalLimits, NEEDS, pickFur, populationKey, reserve, species } from './gamedata.js';
+import { displayName, level, medalLimits, NEEDS, pickFur, populationKey, reserve, species } from './gamedata.js';
 import { mapBox } from './mapimage.js';
 import { savesDir } from './paths.js';
 import { isNamed, reserveName } from './reserves.js';
@@ -73,7 +73,7 @@ function readAnimal(a, type, limits) {
   const { medal, pct } = rate(a.Score, great, type, limits);
   return {
     male: a.Gender === 1, kg: round(a.Weight, 2), score: round(a.Score, 1),
-    medal, pct: Math.floor(pct * 10) / 10, atypical: Boolean(flags & 2),
+    level: great ? 10 : level(a.Weight, a.Score, type), medal, pct: Math.floor(pct * 10) / 10, atypical: Boolean(flags & 2),
     ...(great ? {} : rareFur(type.furs[a.Gender], a.VisualVariationSeed)),
   };
 }
@@ -109,7 +109,7 @@ export function load(id) {
     list.push({
       key, name: displayName(key),
       schedule: meta.schedule.map(s => ({ start: s.start, need: NEEDS[s.need] ?? '?' })),
-      diamondScore: round(limits.diamond, 2),
+      diamondScore: round(limits.diamond, 2), topLevel: level(type.heavy, type.hi, type),
       recreated: WATERFOWL.some(w => key.includes(w)),
       herds,
     });

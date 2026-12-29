@@ -11,6 +11,7 @@ const FEW = 5, NEXT_BEST = 10;                              // fewer wanted anim
 const TILE = 32, GRID = 256;
 const BASE = color('base'), EDGE = '#0b0e0f';
 const TABS = ['spots', 'areas', 'animals', 'herds'];
+const LEVELS = ['trivial', 'minor', 'very easy', 'easy', 'medium', 'hard', 'very hard', 'mythical', 'legendary', 'fabled'];   // the game's names for 1–10
 const DIRECTIONS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
 
 let data = null, image = null, tab = 'spots', wholeDay = true;
@@ -75,10 +76,11 @@ function region(p) {
 }
 function describe(a) {
   const medal = { 'great one': 'Great One', diamond: 'Diamond' }[a.medal] ?? (a.pct ? percent(a) : null);
-  return [medal, furText(a), `${number(a.kg, 2)} kg`, a.score ? `score ${number(a.score)}` : null].filter(Boolean).join(' · ');
+  return [medal, furText(a), levelText(a), `${number(a.kg, 2)} kg`, a.score ? `score ${number(a.score)}` : null].filter(Boolean).join(' · ');
 }
 const percent = a => `${Math.floor(a.pct)}%`;                // rounded down: 89.6 is not yet a diamond
 const furText = a => (a.fur ? `${a.fur} (1 in ${a.odds.toLocaleString('en-GB')})` : null);
+const levelText = a => (a.level ? `level ${a.level}` : null);
 const mark = a => el('span', { class: `mark ${quality(a) !== 'good' ? quality(a) : a.pct && isWanted(a) ? '' : 'plain'}` });
 const needsText = needs => { const t = needs.map(n => needName(n).toLowerCase()).join(', '); return t[0].toUpperCase() + t.slice(1); };
 const dot = need => el('span', { class: `dot ${need}` });
@@ -219,7 +221,7 @@ function animalItems() {
   const sorted = list => list.flatMap(e => e.animals.map(a => ({ e, a })))
     .sort((p, q) => (q.a.medal === 'great one') - (p.a.medal === 'great one') || q.a.pct - p.a.pct || q.a.kg - p.a.kg);
   const rows = sorted(entries), species = chosenSpecies(), toRow = r => animalRow(r.e, r.a);
-  const scale = species ? `A diamond needs a score of ${number(species.diamondScore, 2)}.` : 'The percentage is the place on the species\' own medal scale.';
+  const scale = species ? `A diamond needs a score of ${number(species.diamondScore, 2)}.${species.topLevel ? ` The highest level is ${species.topLevel} (${LEVELS[species.topLevel - 1]}).` : ''}` : 'The percentage is the place on the species\' own medal scale.';
   const text = !rows.length && !spare ? NOTHING
     : `${count(rows.length, 'animal', 'animals')}${rows.length > LIMIT ? `, the best ${LIMIT} shown` : ''}. ${scale}`;
   return [el('p', {}, text), ...rows.slice(0, LIMIT).map(toRow), ...nextPart(...sorted(next).map(toRow))];
@@ -278,7 +280,7 @@ function drawHerd() {
     el('h2', {}, species.name), el('div', { class: 'dim' }, herdName(herd)), ...notes(species),
     el('h3', {}, 'Places through the day'), el('table', {}, el('tbody', {}, ...rows)),
     el('h3', {}, 'Animals'), el('table', {}, el('tbody', {}, ...herd.animals.map(a => el('tr', {},
-      el('td', {}, mark(a), a.male ? 'male' : 'female', a.atypical ? ' (non-typical)' : '', a.fur ? el('div', { class: 'dim' }, furText(a)) : null), el('td', { class: 'right' }, `${number(a.kg, 2)} kg`),
+      el('td', {}, mark(a), a.male ? 'male' : 'female', a.atypical ? ' (non-typical)' : '', a.level ? el('span', { class: 'dim' }, `, level ${a.level} (${LEVELS[a.level - 1]})`) : '', a.fur ? el('div', { class: 'dim' }, furText(a)) : null), el('td', { class: 'right' }, `${number(a.kg, 2)} kg`),
       el('td', { class: 'right' }, a.score ? number(a.score) : ''), el('td', { class: 'right' }, a.medal === 'great one' ? 'GO' : a.pct ? percent(a) : ''))))));
 }
 

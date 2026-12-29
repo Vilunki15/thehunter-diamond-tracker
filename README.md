@@ -42,6 +42,8 @@ If there are fewer than five, the button *Show the next best* adds the ten next 
 
 A Great One is worth 10 points, a diamond or a rare fur 5 and any other listed animal 1. The percentage is the animal's place on the medal scale of its species: diamond starts at 90%, gold at 60% and silver at 20%.
 
+The level is the same 1–10 that the game shows, from *trivial* to *fabled*. It comes from the weight, the score and the species: the highest level is 3, 5 or 9 depending on the species, and a Great One is always 10.
+
 A rare fur is one that fewer than one animal in a hundred has. The odds are shown after its name, for example *Albino (1 in 2,000)*.
 
 The map updates by itself when the game saves.
@@ -98,7 +100,7 @@ The game and the saves are found automatically from Steam and the Epic Games lau
 - `server.js` starts the server and opens the browser.
 - `src/server.js` answers the browser's requests.
 - `src/formats.js` reads the game's file formats.
-- `src/gamedata.js` gets the species, furs, schedules and places from the game's archives.
+- `src/gamedata.js` gets the species, levels, furs, schedules and places from the game's archives.
 - `src/borders.js` gets the borders of the reserves.
 - `src/outposts.js` gets the outposts. Their names and icon ids are in `src/outposts.json`, which `npm run outposts` makes from the game's files.
 - `src/mapimage.js` puts the background together from the game's map tiles.

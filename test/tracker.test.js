@@ -11,7 +11,7 @@ import { hash32, readSave, u32 } from '../src/formats.js';
 import { drawTile, mapBox, mapImage, png } from '../src/mapimage.js';
 import { savedId } from '../src/outposts.js';
 import { namedReserves, reserveName } from '../src/reserves.js';
-import { medalLimits, pickFur, reserve, species } from '../src/gamedata.js';
+import { level, medalLimits, pickFur, reserve, species } from '../src/gamedata.js';
 import { archiveDir, savesDir } from '../src/paths.js';
 import * as saves from '../src/saves.js';
 import { serve } from '../src/server.js';
@@ -43,6 +43,19 @@ describe('calculations', () => {
     assert.equal(limit(0.8, 2.1), 1.97, 'eastern cottontail rabbit: 64-bit numbers give 1.96');
     assert.equal(limit(1.5, 5), 4.64, 'western capercaillie: 64-bit numbers give 4.65');
     assert.equal(limit(3, 4.8), 4.62, 'wild turkey');
+  });
+
+  test('the level is the one that the game gave to real animals', () => {
+    // The game wrote its own value from 0 to 1 for each of these kills. It is in the comment.
+    const goose = { lo: 3.2, hi: 9.2, light: 3.2, heavy: 9.2, difficulty: 0.5 }, wolf = { lo: 30, hi: 40, light: 30, heavy: 50, difficulty: 1 };
+    const grizzly = { lo: 48.5, hi: 69, light: 165, heavy: 680, difficulty: 1 }, turkey = { lo: 3, hi: 4.8, light: 3.6, heavy: 11, difficulty: 0.25 };
+    assert.equal(level(8.645437, 8.539018, goose), 5, '0.4494, just over the limit 0.445');
+    assert.equal(level(223.47609, 50.884571, grizzly), 1, '0.1149, just under the limit 0.115');
+    assert.equal(level(48.090839, 39.219063, wolf), 9, '0.9132');
+    assert.equal(level(9.787288, 4.499707, turkey), 2, '0.2087');
+    assert.equal(level(680, 69, grizzly), 9, 'only a Great One is 10');
+    assert.equal(level(100, 0, { lo: 63, hi: 270, light: 40, heavy: 100, difficulty: 0.5 }), 3, 'a female without a score');
+    assert.equal(level(100, 0, { ...grizzly, difficulty: undefined }), null);
   });
 
   test('the save turns the parts of an id around', () => assert.equal(savedId(0x0000765C2DA658C5n), 0x58C52DA6765C0000n));
@@ -238,6 +251,21 @@ describe('the game files', { skip: !hasGame && 'the game or its saves were not f
     assert.ok(at['Spreeberg Western Outpost'].x < at['Spreeberg Outpost'].x && at['Schonfeldt Eastern Outpost'].x > at['Schonfeldt Outpost'].x);
     const all = saves.available().flatMap(r => saves.load(r.id).outposts);
     assert.ok(all.some(o => o.visited) && all.every(o => [true, false, null].includes(o.visited)));
+  });
+
+  test('every animal has a level that its species can have', () => {
+    const top = { 0.25: 3, 0.5: 5, 1: 9 };
+    for (const { id, name } of saves.available()) {
+      for (const s of saves.load(id).species) {
+        assert.ok([3, 5, 9].includes(s.topLevel), `${name}: ${s.key}`);
+        for (const a of s.herds.flatMap(h => h.animals)) assert.ok(a.medal === 'great one' ? a.level === 10 : a.level >= 1 && a.level <= s.topLevel, `${name}: ${s.key}`);
+      }
+    }
+    const byKey = new Map([...species().values()].map(t => [t.key, t]));
+    for (const [key, difficulty] of [['roe_deer', 0.25], ['moose', 0.5], ['black_bear', 1]]) {
+      const t = byKey.get(key);
+      assert.deepEqual([t.difficulty, level(t.heavy, t.hi, t)], [difficulty, top[difficulty]], key);
+    }
   });
 
   test('the fur shares of each gender add up to one', () => {

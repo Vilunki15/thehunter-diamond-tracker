@@ -53,24 +53,45 @@ export function pickFur(list, seed) {
   return list.find(f => (sum += f.share) >= roll) ?? list.at(-1);
 }
 
-/** Map of type id → { key, lo, hi, furs }. lo–hi is the species' score range, males and females together. */
+/** Map of species key → how much the species raises the level: 0.25, 0.5 or 1. An empty cell means the value of the column "base". */
+function difficulties() {
+  const file = 'settings/hp_settings/animal_senses.bin';
+  const doc = parseAdf(readArchived(archiveDir(), [file]).get(file));
+  const sheet = doc.Sheet.find(s => String(s.Name) === 'species_data');
+  const cell = (row, col) => {
+    const { Type, DataIndex } = doc.Cell[sheet.CellIndex[row * sheet.Cols + col]];
+    return Type === 1 ? String(doc.StringData[DataIndex]) : Type === 2 ? doc.ValueData[DataIndex] : null;
+  };
+  const row = Array.from({ length: sheet.Rows }, (_, r) => r).find(r => cell(r, 0) === 'species difficulty');
+  const columns = Array.from({ length: sheet.Cols }, (_, c) => c).filter(c => c && cell(0, c));
+  const base = cell(row, columns.find(c => cell(0, c) === 'base'));
+  return new Map(columns.map(c => [cell(0, c), cell(row, c) ?? base]));
+}
+
+/**
+ * Map of type id → { key, lo, hi, light, heavy, difficulty, furs }.
+ * lo–hi is the species' score range and light–heavy its weight range, males and females together.
+ */
 export function species() {
   if (speciesCache) return speciesCache;
+  let difficulty = new Map();
+  try { difficulty = difficulties(); } catch { /* the levels are left out */ }
   const file = 'global/global_animal_types.bl';
   const pack = readArchived(archiveDir(), [file]).get(file);
   const { data } = [...sarcFiles(pack)].find(f => f.name.endsWith('global_animal_types.blo'));
   const result = new Map();
   for (const node of walk(parseRtpc(data))) {
     if (node.props.get(CLASS) !== 'CAnimalType') continue;
-    const ranges = [...walk(node)].map(n => n.props)
+    const settings = [...walk(node)].map(n => n.props)
       .filter(p => p.get(CLASS) === 'SAnimalTypeScoringDistributionSettings'
-        && ['Male_Scoring', 'Female_Scoring'].includes(p.get(NAME)))
-      .map(p => [p.get(h('score_min')) ?? 0, p.get(h('score_max')) ?? 0])
-      .filter(([, max]) => max > 0);
+        && ['Male_Scoring', 'Female_Scoring'].includes(p.get(NAME)));
+    const range = what => {
+      const ranges = settings.map(p => [p.get(h(`${what}_min`)) ?? 0, p.get(h(`${what}_max`)) ?? 0]).filter(([, max]) => max > 0);
+      return ranges.length ? [Math.min(...ranges.map(r => r[0])), Math.max(...ranges.map(r => r[1]))] : [0, 0];
+    };
+    const [lo, hi] = range('score'), [light, heavy] = range('weight'), key = node.props.get(NAME);
     result.set(node.props.get(TYPE_ID), {
-      key: node.props.get(NAME),
-      lo: ranges.length ? Math.min(...ranges.map(r => r[0])) : 0,
-      hi: ranges.length ? Math.max(...ranges.map(r => r[1])) : 0,
+      key, lo, hi, light, heavy, difficulty: difficulty.get(key),
       furs: { 1: furs(node, 1), 2: furs(node, 2) },
     });
   }
@@ -85,6 +106,19 @@ export function medalLimits({ lo, hi }) {
   const f = Math.fround;
   const limit = q => f(Math.floor(f(f(f(f(q) * f(hi - lo)) + lo) * 100)) * f(0.01));
   return { diamond: limit(0.9), gold: limit(0.6), silver: limit(0.2) };
+}
+
+const LEVEL_LIMITS = [0.115, 0.225, 0.335, 0.445, 0.555, 0.665, 0.775, 0.885].map(Math.fround);
+
+/**
+ * The level that the game shows for an animal, 1–9. It is the average place of the weight and the score on
+ * the scales of the species, times the difficulty of the species. (Great Ones are always 10.) null = not known.
+ */
+export function level(kg, score, { lo, hi, light, heavy, difficulty }) {
+  if (!difficulty) return null;
+  const f = Math.fround, place = (x, min, max) => (max > min ? Math.max(0, f(f(x - min) / f(max - min))) : 0);
+  const value = f(f(f(place(kg, light, heavy) + place(score, lo, hi)) * 0.5) * difficulty);
+  return 1 + LEVEL_LIMITS.filter(limit => value >= limit).length;
 }
 
 let populationKeys = null;
