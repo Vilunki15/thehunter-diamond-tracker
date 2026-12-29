@@ -66,7 +66,7 @@ Your settings and saves do not go in: the tool shows the animals of the computer
 ## Good to know
 
 - The places come from the game's daily schedule. They tell where a herd **should** be. It can be on its way, or running from you.
-- A herd starts walking when its hours begin, so it arrives a little later.
+- A herd leaves up to half an hour of game time after its hours begin, so be there about an hour after the start. The field guide tells what else can delay it.
 - Your own position is the last saved one, not live.
 - According to the game's files, fast travel to an outpost scares the animals within 190 metres of it. Choose one that is a little farther from the spot.
 - The places of some rabbits are not known, because they live in burrows.
