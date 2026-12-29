@@ -1,10 +1,15 @@
-// Finds the areas and the spots worth visiting. Pure functions: the page and the tests both use them.
+// Finds the areas and the spots worth visiting, and measures routes. Pure functions: the page and the tests both use them.
 // An entry is one herd that has wanted animals: { species, herd, animals, value, home }.
 
 export const AREA_RADIUS = 800;   // metres
 export const SPOT_RADIUS = 250;   // metres: a distance you can watch and shoot from one stand
 const MIN_STAY = 2;                 // hours: a herd has to walk in first, so a shorter visit is not worth a plan
 const DAY = 24;
+
+/** The compass direction in degrees: 0 is north, 90 east. North is towards smaller z. */
+export const bearing = (from, to) => (Math.atan2(to.x - from.x, from.z - to.z) * 180 / Math.PI + 360) % 360;
+/** The straight parts of a route: the length in metres and the compass direction of each. */
+export const legs = points => points.slice(1).map((p, i) => ({ length: Math.hypot(p.x - points[i].x, p.z - points[i].z), bearing: bearing(points[i], p) }));
 
 /** The index of the schedule slot that is on at hour t. */
 export function slotAt(schedule, t) {

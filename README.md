@@ -28,6 +28,7 @@ The server listens to your own computer only (`127.0.0.1`), so nobody else on th
 - **Animals:** every animal of your choice, best first.
 - **Herds:** every herd of the chosen species.
 - **Selected herd:** its places, hours, distance from you, and the other herds that use the same places.
+- **Measure a route:** the button in the corner of the map. Click A, B and as many more points as you like, and see the length and the compass direction of every part and the total.
 - **Clock:** move the slider and the markers move to the places of that hour.
 
 The background is the game's own map. The small houses are the outposts: a filled one you have visited, and a hollow one you have not. Point at a house to see its name.
@@ -47,6 +48,9 @@ The level is the same 1–10 that the game shows, from *trivial* to *fabled*. It
 The blue ♂ is a male and the red ♀ a female.
 
 A rare fur is one that fewer than one animal in a hundred has. The odds are shown after its name, for example *Albino (1 in 2,000)*.
+
+In a route, a click on an outpost, a herd, a spot or yourself takes its exact place. Drag a point to move it, drag the line to bend it, and right-click a point to remove it. *Done*, Esc or a double click ends the measuring.
+The routes stay in your browser, separately for each reserve. The lengths are straight lines on the map, so hills make the real walk a little longer.
 
 The map updates by itself when the game saves.
 
@@ -107,7 +111,7 @@ The game and the saves are found automatically from Steam and the Epic Games lau
 - `src/outposts.js` gets the outposts. Their names and icon ids are in `src/outposts.json`, which `npm run outposts` makes from the game's files.
 - `src/mapimage.js` puts the background together from the game's map tiles.
 - `src/saves.js` combines them with your saves.
-- `public/places.js` finds the areas and the spots.
+- `public/places.js` finds the areas and the spots, and measures routes.
 - `public/app.js` is the user interface.
 - `public/guide.html` is the field guide.
 - `tools/package.js` makes the zip package.

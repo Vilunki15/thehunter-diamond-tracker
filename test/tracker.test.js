@@ -6,7 +6,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import zlib from 'node:zlib';
-import { extendAreas, findAreas, slotAt, SPOT_RADIUS, spotFinder } from '../public/places.js';
+import { bearing, extendAreas, findAreas, legs, slotAt, SPOT_RADIUS, spotFinder } from '../public/places.js';
 import { hash32, readSave, u32 } from '../src/formats.js';
 import { drawTile, mapBox, mapImage, png } from '../src/mapimage.js';
 import { savedId } from '../src/outposts.js';
@@ -102,6 +102,13 @@ describe('where to go', () => {
   ];
 
   test('the slot of an hour', () => assert.deepEqual([0, 5.99, 6, 23.9].map(t => slotAt(deer.schedule, t)), [0, 0, 1, 3]));
+
+  test('a route tells the length and the compass direction of each part', () => {
+    const route = [{ x: 0, z: 0 }, { x: 0, z: -100 }, { x: 300, z: -500 }, { x: 300, z: 0 }, { x: 0, z: 0 }];
+    assert.deepEqual(legs(route).map(leg => [leg.length, Math.round(leg.bearing)]), [[100, 0], [500, 37], [500, 180], [300, 270]]);
+    assert.deepEqual([legs([]), legs([{ x: 1, z: 1 }])], [[], []]);
+    assert.equal(bearing({ x: 5, z: 5 }, { x: 6, z: 5 }), 90);
+  });
 
   test('the best spot is where and when the herds meet', () => {
     const [spot, ...rest] = spotFinder(entries, zones)();

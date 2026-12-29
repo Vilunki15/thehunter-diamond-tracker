@@ -1,11 +1,11 @@
 /* Diamond Tracker: draws where the herds are, and finds the places worth visiting. */
-import { AREA_RADIUS, extendAreas, findAreas, SPOT_RADIUS, slotAt, spotFinder } from './places.js';
+import { AREA_RADIUS, bearing, extendAreas, findAreas, legs, SPOT_RADIUS, slotAt, spotFinder } from './places.js';
 
 const $ = id => document.getElementById(id);
 const css = getComputedStyle(document.documentElement), color = name => css.getPropertyValue(`--${name}`).trim();
 const NEED = { eat: ['Feeding', color('eat')], drink: ['Drinking', color('drink')], rest: ['Resting', color('rest')] };
 const QUALITIES = ['great', 'diamond', 'fur', 'good'];       // the best first
-const COLOR = { ...Object.fromEntries([...QUALITIES, 'you', 'outpost'].map(q => [q, color(q)])), border: color('border-line') };
+const COLOR = { ...Object.fromEntries([...QUALITIES, 'you', 'outpost', 'route'].map(q => [q, color(q)])), border: color('border-line') };
 const POINTS = { great: 10, diamond: 5, fur: 5, good: 1 };
 const FEW = 5, NEXT_BEST = 10;                              // fewer wanted animals than FEW: the next best can be shown too
 const TILE = 32, GRID = 256;
@@ -18,6 +18,7 @@ let data = null, image = null, tab = 'spots', wholeDay = true;
 let selected = null, openArea = null, openSpot = null;      // openSpot is a key, see spotKey
 let entries = [], next = [], spare = 0, showNext = false;   // spare = how many next best animals there are to show
 let areas = [], spots = [], finders = {}, hits = [];
+let routes = [], editing = null, pointer = null;            // a route is a list of points, editing is the number of the open one, pointer is where the mouse is
 const view = { x: 0, z: 0, scale: 0.1 };                    // the centre in metres, and pixels per metre
 const canvas = $('canvas'), g = canvas.getContext('2d');
 
@@ -58,7 +59,7 @@ const zoneOf = (herd, i) => data.zones[herd.zones[i]];
 const zoneNow = (species, herd) => zoneOf(herd, slotNow(species));
 const zonesOf = herd => herd.zones.map(z => data.zones[z]).filter(Boolean);
 
-const direction = (dx, dz) => DIRECTIONS[Math.round(((Math.atan2(dx, -dz) * 180 / Math.PI) + 360) % 360 / 45) % 8];
+const direction = (dx, dz) => DIRECTIONS[Math.round(bearing({ x: 0, z: 0 }, { x: dx, z: dz }) / 45) % 8];
 function distance(p) {
   if (!data.player || !p) return '';
   const dx = p.x - data.player[0], dz = p.z - data.player[1], m = Math.hypot(dx, dz);
@@ -413,7 +414,7 @@ function drawNumber(p, i) {
   g.beginPath(); g.arc(x, y, 12, 0, 7); g.fillStyle = '#e8a33d'; g.fill();
   g.fillStyle = '#1b1405'; g.font = '700 13px "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText(i + 1, x, y + 1); g.textAlign = 'left';
-  hits.push({ x, y, r: 13, text: p.text, ...p.hit });
+  hits.push({ x, y, r: 13, text: p.text, at: p, ...p.hit });
 }
 
 function draw() {
@@ -443,14 +444,15 @@ function draw() {
     if (!zone || selected?.herd === e.herd) continue;
     const [x, y] = toScreen(zone), best = e.animals.slice(0, 8).map(signed), more = e.animals.length - best.length;
     g.globalAlpha = selected ? 0.45 : 1; shape(x, y, bestQuality(e.animals), 5.5); g.globalAlpha = 1;
-    hits.push({ x, y, r: 10, entry: e, text: [`${e.species.name}, ${herdName(e.herd).toLowerCase()}`, ...best, ...(more ? [`and ${more} more`] : []), `${needName(e.species.schedule[i].need)} ${slotRange(e.species, i)}`].join('\n') });
+    hits.push({ x, y, r: 10, entry: e, at: zone, text: [`${e.species.name}, ${herdName(e.herd).toLowerCase()}`, ...best, ...(more ? [`and ${more} more`] : []), `${needName(e.species.schedule[i].need)} ${slotRange(e.species, i)}`].join('\n') });
   }
   shown.forEach(drawNumber);
   drawLabels(shown.filter(p => p.label).map(p => ({ ...p.badge, gap: 15, text: p.label, color: p.color })));
   if (data.player) {
     const [x, y] = toScreen({ x: data.player[0], z: data.player[1] });
-    shape(x, y, 'you', 6); hits.push({ x, y, r: 9, text: 'You (the last saved position)' });
+    shape(x, y, 'you', 6); hits.push({ x, y, r: 9, text: 'You (the last saved position)', at: { x: data.player[0], z: data.player[1] }, name: 'You' });
   }
+  drawRoutes();
 }
 /** The border line, with everything outside it darker. */
 function drawBorder(w, h) {
@@ -473,7 +475,7 @@ function drawOutposts() {
   for (const o of data.outposts) {
     const [x, y] = toScreen(o), closed = o.visited === false;
     shape(x, y, 'outpost', 5, closed);
-    hits.push({ x, y, r: 9, text: [o.name, closed ? 'You have not visited this yet' : '', distance(o)].filter(Boolean).join('\n') });
+    hits.push({ x, y, r: 9, at: o, text: [o.name, closed ? 'You have not visited this yet' : '', distance(o)].filter(Boolean).join('\n') });
   }
 }
 function drawFound() {
@@ -486,7 +488,7 @@ function drawFound() {
       seen.add(z);
       fillZone(zone, needColor(need) + '66');
       const [x, y] = toScreen(zone);
-      hits.push({ x, y, r: 9, text: `A zone you have found\n${species.name}, ${needName(need).toLowerCase()} ${slotRange(species, i)}` });
+      hits.push({ x, y, r: 9, at: zone, text: `A zone you have found\n${species.name}, ${needName(need).toLowerCase()} ${slotRange(species, i)}` });
     });
   }
 }
@@ -501,8 +503,123 @@ function drawRoute() {
   for (const [z, slots] of slotsOf) {
     const zone = data.zones[z], { need } = species.schedule[slots[0]], isNow = slots.includes(now), [x, y] = toScreen(zone);
     fillZone(zone, needColor(need) + (isNow ? 'dd' : '88'), isNow ? '#fff' : null);
-    labels.push({ x, y, color: needColor(need), now: isNow, text: `${needName(need)} ${slots.map(i => slotRange(species, i)).join(', ')}` });
+    const text = `${needName(need)} ${slots.map(i => slotRange(species, i)).join(', ')}`;
+    labels.push({ x, y, color: needColor(need), now: isNow, text });
+    hits.push({ x, y, r: 9, at: zone, text: `${species.name}, ${text.toLowerCase()}` });
   }
+  drawLabels(labels);
+}
+
+// --- measured routes ------------------------------------------------------
+
+const letter = i => (i < 26 ? String.fromCharCode(65 + i) : String(i + 1));
+const metres = m => (Math.round(m) < 1000 ? `${Math.round(m)} m` : `${number(m / 1000, 2)} km`);
+const degrees = d => `${Math.round(d) % 360}°`;
+const lengthOf = points => legs(points).reduce((sum, leg) => sum + leg.length, 0);
+const near = (a, b, r) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= r;
+
+/** The routes are kept in the browser, those of each reserve on their own. */
+const routesKey = () => `routes-${data.id}`;
+function loadRoutes() {
+  editing = pointer = null;
+  try { routes = JSON.parse(localStorage.getItem(routesKey())) ?? []; } catch { routes = []; }
+  drawRouteList();
+}
+function routesChanged() {
+  try { localStorage.setItem(routesKey(), JSON.stringify(routes.filter(r => r.length > 1))); } catch { /* then they last until the page is closed */ }
+  drawRouteList(); draw();
+}
+function editRoute(i) {
+  routes = routes.filter((r, k) => k === i || r.length > 1);
+  editing = i; pointer = null; $('hint').hidden = true;
+  if (routes[i]?.length > 1) fit(routes[i], 0.7, 0.5);
+  routesChanged();
+}
+function deleteRoute(i) { routes.splice(i, 1); editing = pointer = null; routesChanged(); }
+function removePoint(i) { if (routes[editing].length) { routes[editing].splice(i, 1); routesChanged(); } }
+
+/** The point under the mouse: the exact place of an outpost, a herd, a spot or you, or else just the ground. */
+function pointAt(x, y) {
+  const hit = hits.findLast(h => h.at && Math.hypot(h.x - x, h.y - y) <= h.r), { x: wx, z: wz } = hit?.at ?? toWorld(x, y);
+  return { x: Math.round(wx * 10) / 10, z: Math.round(wz * 10) / 10, ...(hit && { name: hit.name ?? hit.text.split('\n')[0] }) };
+}
+/** The part of the open route under the mouse: { point } or { line }, or nothing. */
+function partAt(x, y) {
+  if (editing === null) return null;
+  const at = routes[editing].map(toScreen), point = at.findLastIndex(p => near(p, [x, y], 10));
+  if (point >= 0) return { point };
+  const line = at.slice(1).findIndex(([bx, by], i) => {
+    const [ax, ay] = at[i], t = ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2 || 1);
+    return t > 0 && t < 1 && near([ax + t * (bx - ax), ay + t * (by - ay)], [x, y], 6);
+  });
+  return line >= 0 ? { line } : null;
+}
+function clickRoute(x, y) {
+  const route = routes[editing], part = partAt(x, y);
+  if (part?.point === route.length - 1) return;             // also the second half of a double click
+  const p = part?.point !== undefined ? { ...route[part.point] } : pointAt(x, y), last = route.at(-1);
+  if (last && last.x === p.x && last.z === p.z) return;
+  route.push(p);
+  routesChanged();
+}
+function dragRoute(x, y) {
+  const route = routes[editing];
+  if (drag.line !== undefined) { drag.point = drag.line + 1; delete drag.line; route.splice(drag.point, 0, null); }
+  route[drag.point] = pointAt(x, y);
+  drawRouteList(); draw();
+}
+function routeHint(x, y) {
+  const route = routes[editing], part = partAt(x, y);
+  if (part?.point !== undefined) return [`${letter(part.point)}${route[part.point].name ? `: ${route[part.point].name}` : ''}`, 'Drag to move, right-click to remove'].join('\n');
+  const p = pointAt(x, y);
+  if (!route.length) return [p.name, 'Click to start here'].filter(Boolean).join('\n');
+  const [leg] = legs([route.at(-1), p]);
+  return [p.name, `${metres(leg.length)} · ${degrees(leg.bearing)}`, route.length > 1 ? `Total ${metres(lengthOf(route) + leg.length)}` : null].filter(Boolean).join('\n');
+}
+
+function drawRouteList() {
+  const panel = $('routes'), open = routes[editing], button = (text, on, more) => el('button', { type: 'button', on, ...more }, text);
+  panel.className = open || routes.length ? '' : 'closed';
+  canvas.classList.toggle('measuring', Boolean(open));
+  if (!open) {
+    panel.replaceChildren(...routes.map((r, i) => el('div', { class: 'point' },
+      button(`Route ${i + 1}`, () => editRoute(i), { class: 'grow', title: 'Show and change' }), el('span', { class: 'far' }, metres(lengthOf(r))),
+      button('×', () => deleteRoute(i), { class: 'x', 'aria-label': `Delete route ${i + 1}`, title: 'Delete' }))),
+    button(routes.length ? 'New route' : 'Measure a route', () => editRoute(routes.push([]) - 1)));
+    return;
+  }
+  const parts = legs(open);
+  panel.replaceChildren(
+    el('div', { class: 'top' }, el('span', { class: 'grow' }, `Route ${editing + 1}`), el('span', { class: 'far' }, metres(lengthOf(open)))),
+    el('p', {}, open.length < 2 ? 'Click the map to add points. Outposts, herds, spots and you snap into place.' : 'Drag a point or the line to change the route.'),
+    ...open.map((p, i) => el('div', { class: 'point' }, el('b', {}, letter(i)), el('span', { class: 'grow dim' }, p.name ?? ''),
+      el('span', { class: 'far' }, i ? `${metres(parts[i - 1].length)} · ${degrees(parts[i - 1].bearing)}` : 'start'),
+      button('×', () => removePoint(i), { class: 'x', 'aria-label': `Remove point ${letter(i)}`, title: 'Remove' }))),
+    el('div', { class: 'buttons' }, button('Done', () => editRoute(null)), ...(open.length ? [button('Remove last', () => removePoint(open.length - 1))] : []), button('Delete', () => deleteRoute(editing))));
+}
+
+function drawRoutes() {
+  const labels = [];
+  routes.forEach((route, n) => {
+    const open = n === editing, at = route.map(toScreen), line = new Path2D(), parts = legs(route);
+    at.forEach(p => line.lineTo(...p));
+    g.lineJoin = 'round';
+    g.strokeStyle = EDGE; g.lineWidth = 6; g.stroke(line);
+    g.strokeStyle = COLOR.route; g.lineWidth = open ? 3 : 2; g.stroke(line);
+    if (open && pointer && at.length && !drag) {
+      g.beginPath(); g.moveTo(...at.at(-1)); g.lineTo(...toScreen(pointAt(...pointer)));
+      g.setLineDash([6, 5]); g.lineWidth = 2; g.stroke(); g.setLineDash([]);
+    }
+    if (parts.length > 1) parts.forEach((leg, i) => {
+      const [a, b] = [at[i], at[i + 1]];
+      if (!near(a, b, 70)) labels.push({ x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, gap: 6, color: COLOR.route, text: metres(leg.length) });
+    });
+    if (parts.length) labels.push({ x: at.at(-1)[0], y: at.at(-1)[1], gap: 13, color: COLOR.route, now: true, text: `${routes.length > 1 ? `Route ${n + 1}: ` : ''}${metres(lengthOf(route))}` });
+    at.forEach(([x, y], i) => {
+      g.beginPath(); g.arc(x, y, 9, 0, 7); g.fillStyle = COLOR.route; g.fill(); g.strokeStyle = EDGE; g.lineWidth = 2; g.stroke();
+      g.fillStyle = EDGE; g.font = '700 11px "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(letter(i), x, y + 0.5); g.textAlign = 'left';
+    });
+  });
   drawLabels(labels);
 }
 
@@ -536,7 +653,7 @@ async function load(id, keep = false) {
     }
     const all = data.species.flatMap(s => s.herds.flatMap(h => h.animals)), n = test => all.filter(test).length;
     status(`${count(all.length, 'animal', 'animals')} · ${count(n(a => a.medal === 'diamond'), 'diamond', 'diamonds')} · ${count(n(a => a.fur), 'rare fur', 'rare furs')} · saved ${new Date(data.savedAt * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`);
-    if (!keep) { useGameClock(); fitMap(); }
+    if (!keep) { useGameClock(); fitMap(); loadRoutes(); }
     compute();
     if (openArea !== null && openArea >= areas.length) openArea = null;
     update();
@@ -590,34 +707,49 @@ guide.addEventListener('click', e => {
 
 let drag = null;
 const hitAt = (x, y) => hits.findLast(h => Math.hypot(h.x - x, h.y - y) <= h.r);
-canvas.addEventListener('pointerdown', e => { drag = { x: e.offsetX, y: e.offsetY, moved: false }; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointerdown', e => {
+  if (e.button === 2) return;                               // the right button removes a point of a route
+  drag = { x: e.offsetX, y: e.offsetY, moved: false, ...partAt(e.offsetX, e.offsetY) }; canvas.setPointerCapture(e.pointerId);
+});
 canvas.addEventListener('pointermove', e => {
   const hint = $('hint');
   if (drag) {
     const dx = e.offsetX - drag.x, dy = e.offsetY - drag.y;
     if (!drag.moved && Math.hypot(dx, dy) < 4) return;
-    drag.moved = true; canvas.classList.add('dragging');
+    drag.moved = true;
+    if (drag.point !== undefined || drag.line !== undefined) { hint.hidden = true; dragRoute(e.offsetX, e.offsetY); return; }
+    canvas.classList.add('dragging');
     view.x -= dx / view.scale; view.z -= dy / view.scale; drag.x = e.offsetX; drag.y = e.offsetY;
     hint.hidden = true; draw(); return;
   }
-  const hit = hitAt(e.offsetX, e.offsetY);
-  hint.hidden = !hit; canvas.style.cursor = hit && (hit.entry || hit.spot || hit.area !== undefined) ? 'pointer' : '';
-  if (hit) {
-    hint.textContent = hit.text;
+  const hit = hitAt(e.offsetX, e.offsetY), measuring = editing !== null, text = measuring ? routeHint(e.offsetX, e.offsetY) : hit?.text;
+  if (measuring) { pointer = [e.offsetX, e.offsetY]; draw(); }
+  hint.hidden = !text; canvas.style.cursor = measuring ? (partAt(e.offsetX, e.offsetY) ? 'move' : '') : hit && (hit.entry || hit.spot || hit.area !== undefined) ? 'pointer' : '';
+  if (text) {
+    hint.textContent = text;
     hint.style.left = Math.min(e.offsetX + 14, canvas.clientWidth - hint.offsetWidth - 6) + 'px';
     hint.style.top = Math.min(e.offsetY + 14, canvas.clientHeight - hint.offsetHeight - 6) + 'px';
   }
 });
 canvas.addEventListener('pointerup', e => {
-  const moved = drag?.moved; drag = null; canvas.classList.remove('dragging');
-  if (moved) return;
+  if (!drag) return;
+  const { moved, point } = drag; drag = null; canvas.classList.remove('dragging');
+  if (moved) { if (point !== undefined) routesChanged(); return; }
+  if (editing !== null) { clickRoute(e.offsetX, e.offsetY); return; }
   const hit = hitAt(e.offsetX, e.offsetY);
   if (hit?.entry) select(hit.entry.species, hit.entry.herd);
   else if (hit?.spot) toggleSpot(hit.spot);
   else if (hit?.area !== undefined) toggleArea(hit.area);
 });
 canvas.addEventListener('pointercancel', () => { drag = null; canvas.classList.remove('dragging'); });
-canvas.addEventListener('pointerleave', () => { $('hint').hidden = true; });
+canvas.addEventListener('pointerleave', () => { $('hint').hidden = true; if (pointer) { pointer = null; draw(); } });
+canvas.addEventListener('dblclick', () => { if (routes[editing]?.length > 1) editRoute(null); });
+canvas.addEventListener('contextmenu', e => {
+  if (editing === null) return;
+  e.preventDefault();
+  const part = partAt(e.offsetX, e.offsetY);
+  if (part?.point !== undefined) removePoint(part.point);
+});
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
   const before = toWorld(e.offsetX, e.offsetY);
@@ -626,7 +758,11 @@ canvas.addEventListener('wheel', e => {
   view.x += before.x - after.x; view.z += before.z - after.z;
   draw();
 }, { passive: false });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && selected && !guide.open) select(null); });
+document.addEventListener('keydown', e => {
+  if (guide.open) return;
+  if (e.key === 'Escape') { if (editing !== null) editRoute(null); else if (selected) select(null); }
+  else if (e.key === 'Backspace' && editing !== null) removePoint(routes[editing].length - 1);
+});
 new ResizeObserver(draw).observe(canvas);
 
 // The save changes during play: check every five seconds and read it again when needed.

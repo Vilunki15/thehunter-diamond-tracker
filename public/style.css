@@ -1,6 +1,6 @@
 :root {
   --base: #14181a; --panel: #1c2225; --border: #323b40; --text: #e8ecea; --dim: #9fabab;
-  --accent: #e8a33d; --diamond: #6fd3ff; --great: #ff6fd0; --fur: #8f6bff; --good: #f2d25c; --you: #ff4b4b; --outpost: #f4f1e6; --border-line: #ff8f7a;
+  --accent: #e8a33d; --diamond: #6fd3ff; --great: #ff6fd0; --fur: #8f6bff; --good: #f2d25c; --you: #ff4b4b; --outpost: #f4f1e6; --border-line: #ff8f7a; --route: #ffffff;
   --male: #5aa2ff; --female: #ff6b6b;
   --eat: #a8e632; --drink: #3fa9ff; --rest: #d9661a;   /* also told apart by colour-blind eyes */
   color-scheme: dark; font: 14px/1.45 "Segoe UI", system-ui, sans-serif;
@@ -66,6 +66,20 @@ main { position: relative; min-width: 0; }
 canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 canvas.dragging { cursor: grabbing; }
 #hint { position: absolute; pointer-events: none; background: #0d1011ee; border: 1px solid var(--border); border-radius: 6px; padding: 6px 9px; max-width: 340px; white-space: pre-line; font-size: 13px; }
+canvas.measuring { cursor: crosshair; }
+#routes { position: absolute; top: 12px; left: 12px; width: 270px; max-height: calc(100% - 80px); overflow-y: auto; background: #1c2225f2; border: 1px solid var(--border); border-radius: 8px; padding: 8px; font-size: 13px; }
+#routes.closed { width: auto; padding: 0; border: 0; background: none; }
+#routes button { padding: 3px 9px; }
+#routes p { margin: 4px 4px 8px; color: var(--dim); }
+#routes .top, #routes .point { display: flex; align-items: baseline; gap: 8px; padding: 3px 4px; }
+#routes .top { font-size: 15px; font-weight: 600; }
+#routes .point { border-top: 1px solid #2a3236; }
+#routes .point:first-child { border-top: 0; }
+#routes .grow { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+#routes .far { white-space: nowrap; font-variant-numeric: tabular-nums; }
+#routes .x { border: 0; background: none; color: var(--dim); padding: 0 5px; }
+#routes .x:hover { color: var(--text); }
+#routes .buttons { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 4px 2px; }
 #herd { position: absolute; top: 12px; right: 12px; width: 330px; max-height: calc(100% - 80px); overflow-y: auto; background: #1c2225f2; border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
 #herd h2 { margin: 0 32px 2px 0; font-size: 17px; }
 #herd h3 { margin: 12px 0 4px; font-size: 13px; color: var(--dim); font-weight: 600; }
