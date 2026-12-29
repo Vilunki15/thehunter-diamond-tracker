@@ -295,6 +295,25 @@ function drawHerd() {
       el('td', { class: 'right' }, a.score ? number(a.score) : ''), el('td', { class: 'right' }, a.medal === 'great one' ? 'GO' : a.pct ? percent(a) : ''))))));
 }
 
+const CHANGE = { harvested: 'Harvested', gone: 'Gone', new: 'New' };
+const CHANGE_HELP = { gone: 'No longer in the save, and not in your hunting log', new: 'New in the save' };
+const findHerd = (key, route) => { const species = data.species.find(s => s.key === key), herd = species?.herds.find(h => h.zones.join() === route.join()); return herd && { species, herd }; };
+const changeKey = c => [c.species, c.animal.kg, c.animal.score, c.kind].join();
+function timeText(seconds) {
+  const t = new Date(seconds * 1000), isToday = t.toDateString() === new Date().toDateString();
+  return t.toLocaleString('en-GB', { hour: '2-digit', minute: '2-digit', ...(isToday ? {} : { day: 'numeric', month: 'short' }) });
+}
+/** The live feed. The changes that were not in the `old` one flash for a moment. */
+function drawFeed(old) {
+  const known = old && new Set(old.map(changeKey)), feed = data.feed ?? [];
+  $('feed-list').replaceChildren(...(feed.length ? [] : [el('p', {}, 'New, lost and harvested animals appear here when the game saves.')]), ...feed.map(c => {
+    const at = findHerd(c.species, c.route), a = c.animal;
+    return el(at ? 'button' : 'div', { class: `item ${known && !known.has(changeKey(c)) ? 'fresh' : ''}`, title: [CHANGE_HELP[c.kind], at && 'Click to see the herd'].filter(Boolean).join('. '), on: () => at && select(at.species, at.herd) },
+      el('span', { class: 'top' }, el('span', {}, mark(a), el('b', {}, c.name), sexIcon(a)), el('small', {}, el('span', { class: c.kind }, CHANGE[c.kind] + (c.medal ? `: ${c.medal}` : '')), ` ${timeText(c.at)}`)),
+      el('small', {}, describe(a)));
+  }));
+}
+
 // --- selections -----------------------------------------------------------
 
 function select(species, herd) {
@@ -642,21 +661,18 @@ async function load(id, keep = false) {
       await freshImage.decode().catch(() => { freshImage = null; });
     }
     if (Number($('reserve').value) !== id) return;        // another reserve was chosen meanwhile
-    const old = keep && selected ? { key: selected.species.key, route: selected.herd.zones.join() } : null, species = $('species').value;
+    const old = keep && selected ? { key: selected.species.key, route: selected.herd.zones } : null, species = $('species').value, oldFeed = keep ? data.feed : null;
     data = fresh; image = freshImage; selected = null;
     if (!keep) { openArea = null; openSpot = null; showNext = false; }
     $('species').replaceChildren(el('option', { value: '' }, 'All species'), ...data.species.map(s => el('option', { value: s.key }, s.name)));
     if (data.species.some(s => s.key === species)) $('species').value = species;
-    if (old) {
-      const s = data.species.find(q => q.key === old.key), herd = s?.herds.find(q => q.zones.join() === old.route);
-      if (herd) selected = { species: s, herd };
-    }
+    if (old) selected = findHerd(old.key, old.route) ?? null;
     const all = data.species.flatMap(s => s.herds.flatMap(h => h.animals)), n = test => all.filter(test).length;
     status(`${count(all.length, 'animal', 'animals')} · ${count(n(a => a.medal === 'diamond'), 'diamond', 'diamonds')} · ${count(n(a => a.fur), 'rare fur', 'rare furs')} · saved ${new Date(data.savedAt * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`);
     if (!keep) { useGameClock(); fitMap(); loadRoutes(); }
     compute();
     if (openArea !== null && openArea >= areas.length) openArea = null;
-    update();
+    update(); drawFeed(oldFeed);
   } catch (e) { status(`This reserve could not be read: ${e.message}`, true); }
 }
 
@@ -764,6 +780,7 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'Backspace' && editing !== null) removePoint(routes[editing].length - 1);
 });
 new ResizeObserver(draw).observe(canvas);
+new ResizeObserver(() => document.documentElement.style.setProperty('--below', `${$('bottom').offsetHeight + 36}px`)).observe($('bottom'));   // the panels end above it
 
 // The save changes during play: check every five seconds and read it again when needed.
 setInterval(async () => {

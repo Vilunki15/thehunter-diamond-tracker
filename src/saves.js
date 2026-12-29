@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { holes } from './borders.js';
+import { compare, harvests, markHarvests } from './feed.js';
 import { readSave, u32 } from './formats.js';
 import { displayName, level, medalLimits, NEEDS, pickFur, populationKey, reserve, species } from './gamedata.js';
 import { mapBox } from './mapimage.js';
@@ -13,6 +14,7 @@ const WATERFOWL = ['goose', 'mallard', 'teal', 'wigeon', 'duck', 'goldeneye', 'g
 
 const VISITED = 2;     // the state of a map icon
 const RARE = 0.01;   // a fur that fewer than one animal in a hundred has
+const CHANGES = 40;  // the live feed keeps this many
 
 const savePath = name => path.join(savesDir(), name);
 const populationFile = id => `animal_population_${id}`;
@@ -21,7 +23,7 @@ const modified = file => fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs;
 
 /** Changes whenever a save that affects the reserve's view changes. */
 export function stamp(id) {
-  return [populationFile(id), 'found_need_zones_adf', 'playerinformation_adf', 'collectibles_adf', `found_icons_${id}`].map(n => modified(savePath(n)) ?? 0).join('-');
+  return [populationFile(id), 'found_need_zones_adf', 'playerinformation_adf', 'collectibles_adf', 'hunting_log_adf', `found_icons_${id}`].map(n => modified(savePath(n)) ?? 0).join('-');
 }
 
 /** Extra data the map can do without: a missing or half-written file is skipped. */
@@ -80,13 +82,10 @@ function readAnimal(a, type, limits) {
 
 const bestFirst = (a, b) => (b.medal === 'great one') - (a.medal === 'great one') || b.pct - a.pct || b.kg - a.kg;
 
-/** Everything the browser needs for one reserve. */
-export function load(id) {
-  const version = stamp(id);   // taken before reading: if the game saves meanwhile, the browser reloads
-  const world = reserve(id), types = species();
-  const doc = readSave(savePath(populationFile(id)));
-  const found = foundZones(id), { clock, position } = playerInfo(id);
-  const zones = {}, list = [], replaced = [], unseen = new Set(world.species.keys());
+/** The species and herds of one saved file, the species that the game has replaced after it, and the ones that it lacks. */
+function readPopulations(id, file) {
+  const world = reserve(id), types = species(), doc = readSave(file);
+  const list = [], replaced = [], unseen = new Set(world.species.keys());
   for (const pop of doc.Populations ?? []) {
     const hash = u32(pop.NameHashId), meta = world.species.get(hash), type = types.get(meta?.typeId);
     unseen.delete(hash);
@@ -98,13 +97,7 @@ export function load(id) {
       continue;
     }
     const limits = medalLimits(type);
-    const herds = pop.Groups.map(g => {
-      const route = g.NeedZonePathGuids.map(u32);
-      for (const z of route) {
-        if (!(z in zones) && world.zones.has(z)) zones[z] = { ...world.zones.get(z), found: found.has(z) };
-      }
-      return { animals: g.Animals.map(a => readAnimal(a, type, limits)).sort(bestFirst), zones: route };
-    });
+    const herds = pop.Groups.map(g => ({ animals: g.Animals.map(a => readAnimal(a, type, limits)).sort(bestFirst), zones: g.NeedZonePathGuids.map(u32) }));
     const key = type.key || '?';
     list.push({
       key, name: displayName(key),
@@ -115,10 +108,44 @@ export function load(id) {
     });
   }
   list.sort((a, b) => (a.name < b.name ? -1 : 1));
+  return { list, replaced, unseen };
+}
+
+const histories = new Map();   // reserve → the newest save seen { at, list } and the changes before it
+
+/**
+ * The newest changes of the reserve. The game keeps a few older saves as backups, so the changes
+ * are known also from the time when nobody was looking at the map.
+ */
+function changes(id, now) {
+  const slots = path.join(savesDir(), 'slots');
+  const older = (fs.existsSync(slots) ? fs.readdirSync(slots) : []).map(slot => path.join(slots, slot, populationFile(id)))
+    .map(file => ({ file, at: (modified(file) ?? 0) / 1000 }));
+  let { last, events } = histories.get(id) ?? { last: null, events: [] };
+  for (const save of [...older, now].filter(s => s.at && s.at <= now.at).sort((a, b) => a.at - b.at)) {
+    if (last && save.at <= last.at) continue;
+    let list;
+    try { list = save.list ?? readPopulations(id, save.file).list; } catch { continue; }
+    if (last) events = [...events, ...compare(last, { at: save.at, list })].slice(-CHANGES);
+    last = { at: save.at, list };
+  }
+  histories.set(id, { last, events });
+  return markHarvests(events, harvests(readOptional('hunting_log_adf')));
+}
+
+/** Everything the browser needs for one reserve. */
+export function load(id) {
+  const version = stamp(id);   // taken before reading: if the game saves meanwhile, the browser reloads
+  const world = reserve(id), types = species(), file = savePath(populationFile(id)), savedAt = modified(file) / 1000;
+  const { list, replaced, unseen } = readPopulations(id, file);
+  const found = foundZones(id), { clock, position } = playerInfo(id), zones = {};
+  for (const z of list.flatMap(s => s.herds.flatMap(h => h.zones))) {
+    if (!(z in zones) && world.zones.has(z)) zones[z] = { ...world.zones.get(z), found: found.has(z) };
+  }
   return {
     id, name: reserveName(id), stamp: version, species: list, zones, clock, player: position,
     replaced, added: [...unseen].map(hash => displayName(types.get(world.species.get(hash).typeId)?.key ?? 'unknown species')),
-    savedAt: modified(savePath(populationFile(id))) / 1000,
+    savedAt, feed: changes(id, { at: savedAt, list }),
     outposts: outposts(id, world.outposts), area: world.area, border: world.border, holes: holes(id), image: mapBox(id),
   };
 }

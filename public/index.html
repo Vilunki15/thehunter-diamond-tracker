@@ -44,6 +44,7 @@
   <section id="routes" aria-label="Routes"></section>
   <div id="hint" hidden></div>
   <section id="herd" hidden aria-label="Selected herd"></section>
+  <div id="bottom">
   <div class="legend">
     <button id="whole-map" type="button">Whole map</button>
     <label><input type="checkbox" id="l-places" checked> Best places</label>
@@ -58,6 +59,8 @@
     <span class="key"><i class="outpost"></i>Outpost</span>
     <span class="key"><i class="outpost closed"></i>Not visited yet</span>
     <span class="key"><i class="you"></i>You</span>
+  </div>
+  <details id="feed" open><summary>Live feed</summary><div id="feed-list" role="log"></div></details>
   </div>
 </main>
 <dialog id="guide" aria-label="Field guide">

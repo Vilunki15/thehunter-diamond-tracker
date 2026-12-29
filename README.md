@@ -29,6 +29,7 @@ The server listens to your own computer only (`127.0.0.1`), so nobody else on th
 - **Herds:** every herd of the chosen species.
 - **Selected herd:** its places, hours, distance from you, and the other herds that use the same places.
 - **Measure a route:** the button in the corner of the map. Click A, B and as many more points as you like, and see the length and the compass direction of every part and the total.
+- **Live feed:** the newest changes in the corner of the map: *Harvested*, *Gone* and *New* animals. Click a row to see the herd.
 - **Clock:** move the slider and the markers move to the places of that hour.
 
 The background is the game's own map. The small houses are the outposts: a filled one you have visited, and a hollow one you have not. Point at a house to see its name.
@@ -52,7 +53,8 @@ A rare fur is one that fewer than one animal in a hundred has. The odds are show
 In a route, a click on an outpost, a herd, a spot or yourself takes its exact place. Drag a point to move it, drag the line to bend it, and right-click a point to remove it. *Done*, Esc or a double click ends the measuring.
 The routes stay in your browser, separately for each reserve. The lengths are straight lines on the map, so hills make the real walk a little longer.
 
-The map updates by itself when the game saves.
+The map updates by itself when the game saves, and so does the live feed. It also tells what happened before you opened the map, because the game keeps its last few saves as backups.
+*Harvested* comes from your hunting log. *Gone* means that the animal is no longer in the save but not in your log either: for example, you have not claimed it yet, or a friend shot it. Waterfowl are left out, because the game may create them anew.
 
 The button *Field guide* opens a collection of useful and fun facts from the game's files: how animals notice you, what makes a diamond, what hunting pressure does, what is hidden beyond the borders, and how the game is made.
 
@@ -111,6 +113,7 @@ The game and the saves are found automatically from Steam and the Epic Games lau
 - `src/outposts.js` gets the outposts. Their names and icon ids are in `src/outposts.json`, which `npm run outposts` makes from the game's files.
 - `src/mapimage.js` puts the background together from the game's map tiles.
 - `src/saves.js` combines them with your saves.
+- `src/feed.js` finds what has changed between two saves.
 - `public/places.js` finds the areas and the spots, and measures routes.
 - `public/app.js` is the user interface.
 - `public/guide.html` is the field guide.

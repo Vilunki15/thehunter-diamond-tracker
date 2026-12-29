@@ -7,6 +7,7 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import zlib from 'node:zlib';
 import { bearing, extendAreas, findAreas, legs, slotAt, SPOT_RADIUS, spotFinder } from '../public/places.js';
+import { compare, harvests, markHarvests } from '../src/feed.js';
 import { hash32, readSave, u32 } from '../src/formats.js';
 import { drawTile, mapBox, mapImage, png } from '../src/mapimage.js';
 import { savedId } from '../src/outposts.js';
@@ -102,6 +103,19 @@ describe('where to go', () => {
   ];
 
   test('the slot of an hour', () => assert.deepEqual([0, 5.99, 6, 23.9].map(t => slotAt(deer.schedule, t)), [0, 0, 1, 3]));
+
+  test('the live feed tells the new, lost and harvested animals', () => {
+    const a = (kg, score) => ({ male: true, kg, score }), herd = (...animals) => ({ zones: [1, 2], animals });
+    const boars = (...herds) => ({ key: 'wild_boar', name: 'Wild boar', herds }), ducks = (...herds) => ({ key: 'mallard', recreated: true, herds });
+    const before = { at: 1000, list: [boars(herd(a(224.59, 151.2), a(50, 20), a(50, 20)), herd(a(90, 40))), ducks(herd(a(1, 5)))] };
+    const after = { at: 2000, list: [boars(herd(a(50, 20), a(90, 40), a(60, 30))), ducks(herd(a(1, 6))), { key: 'red_deer', herds: [herd(a(200, 100))] }] };
+    const events = compare(before, after), brief = list => list.map(e => [e.kind, e.animal.kg, e.at]);
+    assert.deepEqual(brief(events), [['gone', 224.59, 2000], ['gone', 50, 2000], ['new', 60, 2000]], 'a move, waterfowl and a new species are no changes');
+    const log = (...rows) => harvests({ HarvestHistory: rows.map(([Score, TrophyScore, Timestamp]) => ({ Score, TrophyScore, Timestamp })) });
+    const marked = markHarvests(events, log([151.235, 0, 2100], [20, 4, 900]));
+    assert.deepEqual([...brief(marked), marked[0].medal], [['harvested', 224.59, 2100], ['gone', 50, 2000], ['new', 60, 2000], 'diamond'], 'a harvest from before the earlier save is another animal');
+    assert.deepEqual([compare(after, after), harvests({})], [[], []]);
+  });
 
   test('a route tells the length and the compass direction of each part', () => {
     const route = [{ x: 0, z: 0 }, { x: 0, z: -100 }, { x: 300, z: -500 }, { x: 300, z: 0 }, { x: 0, z: 0 }];
@@ -204,6 +218,12 @@ describe('the game files', { skip: !hasGame && 'the game or its saves were not f
       }
     }
     assert.deepEqual(digests(), before);
+  });
+
+  test('the live feed is the same when nothing has changed', () => {
+    const { id } = saves.available()[0], { feed } = saves.load(id);
+    assert.ok(feed.every((e, i) => ['new', 'gone', 'harvested'].includes(e.kind) && (!i || e.at <= feed[i - 1].at)));
+    assert.deepEqual(saves.load(id).feed, feed);
   });
 
   test('every animal of the save is shown or named as replaced', () => {
