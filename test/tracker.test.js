@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { findAreas, slotAt, SPOT_RADIUS, spotFinder } from '../public/places.js';
+import { extendAreas, findAreas, slotAt, SPOT_RADIUS, spotFinder } from '../public/places.js';
 import { hash32, readSave, u32 } from '../src/formats.js';
 import { medalLimits, pickFur, reserve, species } from '../src/gamedata.js';
 import { archiveDir, savesDir } from '../src/paths.js';
@@ -99,10 +99,22 @@ describe('where to go', () => {
     assert.equal(find({ hour: 22, from: { x: 0, z: 2900 } })[0].id, 'hill');
   });
 
+  test('more herds do not move the first spots', () => {
+    const best = [entry(deer, ['hill', 'pondA', 'meadow', 'hill'])], friend = entry(boar, ['pondA', 'den', 'hill'], 3);
+    const crowd = [1, 2, 3].map(() => entry(deer, ['den', 'den', 'pondB', 'den'], 9)), all = [...best, friend, ...crowd];
+    const spots = spotFinder(best, zones)(), more = spotFinder(all, zones).extend(spots, {});
+    assert.deepEqual([spots[0].id, spots[0].start, spots[0].end], ['hill', 20, 6]);
+    assert.deepEqual(more.map(s => [s.id, s.start, s.end, s.group.length]), [['hill', 20, 6, 1], ['den', 8, 10, 4]]);
+    const evening = spotFinder(all, zones).extend([{ ...spots[0], start: 20, end: 24 }], {});
+    assert.deepEqual(evening[0].group, [friend, best[0]], 'a herd that is there for the whole stay joins the spot');
+  });
+
   test('areas gather the homes around the best herd', () => {
     const at = (x, value) => ({ ...entry(deer, [], value), home: { x, z: 0 } });
     const areas = findAreas([at(0, 1), at(700, 5), at(1400, 1), at(9000, 5), at(20000, 1)]);
     assert.deepEqual(areas.map(a => [a.x, a.value, a.group.length]), [[700, 7, 3], [9000, 5, 1]]);
+    const more = extendAreas(findAreas([at(9000, 5)]), [at(9000, 6), at(9500, 2), at(0, 4), at(100, 4)]);
+    assert.deepEqual(more.map(a => [a.x, a.value, a.group.length]), [[9000, 8, 2], [50, 8, 2]], 'the first area stays in place and gets its other herds');
   });
 });
 

@@ -1,5 +1,5 @@
 /* Diamond Tracker: draws where the herds are, and finds the places worth visiting. */
-import { AREA_RADIUS, findAreas, SPOT_RADIUS, slotAt, spotFinder } from './places.js';
+import { AREA_RADIUS, extendAreas, findAreas, SPOT_RADIUS, slotAt, spotFinder } from './places.js';
 
 const $ = id => document.getElementById(id);
 const css = getComputedStyle(document.documentElement), color = name => css.getPropertyValue(`--${name}`).trim();
@@ -14,7 +14,7 @@ const DIRECTIONS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwe
 
 let data = null, image = null, tab = 'spots', wholeDay = true;
 let selected = null, openArea = null, openSpot = null;      // openSpot is a key, see spotKey
-let entries = [], next = [], areas = [], spots = [], find = null, findNext = null, hits = [];
+let entries = [], next = [], areas = [], spots = [], finders = {}, hits = [];
 const view = { x: 0, z: 0, scale: 0.1 };                    // the centre in metres, and pixels per metre
 const canvas = $('canvas'), g = canvas.getContext('2d');
 
@@ -88,28 +88,36 @@ function compute() {
   const herds = (chosenSpecies() ? [chosenSpecies()] : data.species).flatMap(species => species.herds.map(herd => ({ species, herd })));
   const collect = isIn => herds.map(({ species, herd }) => ({ species, herd, animals: herd.animals.filter(isIn) })).filter(e => e.animals.length)
     .map(e => ({ ...e, home: homeOf(e.herd), value: e.animals.reduce((s, a) => s + POINTS[quality(a)], 0) }));
-  entries = collect(isWanted);
-  next = [];
-  if (wantedCount() < FEW && filter() !== 'fur') {
-    const rest = herds.flatMap(({ herd }) => (herd.animals.some(isWanted) ? [] : herd.animals)).filter(a => a.pct > 0);
+  const choose = choice => {
+    const isIn = a => passes(a, choice), entries = collect(isIn);
+    if (choice === 'fur' || animalCount(entries) >= FEW) return { entries, next: [] };
+    const rest = herds.flatMap(({ herd }) => (herd.animals.some(isIn) ? [] : herd.animals)).filter(a => a.pct > 0);
     const best = new Set(rest.sort((a, b) => b.pct - a.pct).slice(0, NEXT_BEST));
-    next = collect(a => best.has(a)).map(e => ({ ...e, value: e.animals.length, next: true }));
-  }
+    return { entries, next: collect(a => best.has(a)).map(e => ({ ...e, value: e.animals.length, next: true })) };
+  };
+  ({ entries, next } = choose(filter()));
+  // Any animal: first the same places as with the 80% choice, so that crowds do not hide the best animals.
+  const isAny = filter() === '0', good = isAny ? choose('80') : { entries, next };
   const all = herds.flatMap(({ herd }) => herd.animals);
   for (const o of $('filter').options) o.textContent = `${o.dataset.text} (${all.filter(a => passes(a, o.value)).length.toLocaleString('en-GB')})`;
-  areas = findAreas([...entries, ...next]);
-  find = spotFinder(entries, data.zones);
-  findNext = spotFinder(next, data.zones);
+  areas = findAreas([...good.entries, ...good.next]);
+  if (isAny) areas = extendAreas(areas, entries);
+  finders = { good: spotFinder(good.entries, data.zones), next: spotFinder(good.next, data.zones), all: isAny ? spotFinder(entries, data.zones) : null };
   computeSpots();
 }
-const wantedCount = () => entries.reduce((n, e) => n + e.animals.length, 0);
+const animalCount = list => list.reduce((n, e) => n + e.animals.length, 0);
 function computeSpots() {
   const options = { hour: wholeDay ? null : hour(), from: data.player && { x: data.player[0], z: data.player[1] } };
   const top = s => Math.max(...s.group.map(e => e.animals[0].pct));
-  spots = [...find(options), ...findNext(options).map(s => ({ ...s, next: true })).sort((a, b) => top(b) - top(a))];
+  const { good, next, all } = finders;
+  spots = [...good(options), ...next(options).map(s => ({ ...s, part: 'next' })).sort((a, b) => top(b) - top(a))];
+  if (all) {
+    const n = spots.length;
+    spots = all.extend(spots, options).map((s, i) => ({ ...s, part: i < n ? 'best' : 'more' }));
+  }
   if (!spots.some(s => spotKey(s) === openSpot)) openSpot = null;
 }
-const spotKey = s => `${s.id}:${s.start}${s.next ? '+' : ''}`;
+const spotKey = s => `${s.id}:${s.start}:${s.part ?? ''}`;
 
 function speciesList(group) {
   const names = new Map();
@@ -126,7 +134,8 @@ function summary(group) {
   if (all.length === 1) return describe(all[0]);
   if (group.every(e => e.next)) return `${describe(all.reduce((a, b) => (b.pct > a.pct ? b : a)))}${all.length > 1 ? ` and ${count(all.length - 1, 'other', 'others')}` : ''}`;
   if (filter() !== '0') return `${list([...best, [n('good'), 'good one', 'good ones']])} in ${herds}`;
-  return [`${count(all.length, 'animal', 'animals')} in ${herds}`, list(best)].filter(Boolean).join(', ');
+  const top = all.reduce((a, b) => (b.pct > a.pct ? b : a)), medals = list(best);
+  return [`${count(all.length, 'animal', 'animals')} in ${herds}`, medals, !n('diamond') && !n('great') && top.pct ? `best ${percent(top)}` : ''].filter(Boolean).join(', ');
 }
 
 // --- lists ----------------------------------------------------------------
@@ -136,7 +145,7 @@ const NOTHING = 'No such animals here. Try another choice or another species.';
 /** Tells why the next best animals are listed. */
 function nextHeading() {
   if (!next.length) return null;
-  const n = wantedCount(), who = chosenSpecies()?.name, kind = filter() === 'diamond' ? count(n, 'diamond', 'diamonds') : `${count(n, 'animal', 'animals')} of ${filter()}% or better`;
+  const n = animalCount(entries), who = chosenSpecies()?.name, kind = filter() === 'diamond' ? count(n, 'diamond', 'diamonds') : `${count(n, 'animal', 'animals')} of ${filter()}% or better`;
   return el('p', { class: 'next' }, `${who ? `${who}: ` : ''}${n ? 'only ' : ''}${n ? kind : kind.replace(/^0/, 'no')} here now. The next best:`.replace(/^[a-z]/, c => c.toUpperCase()));
 }
 
@@ -168,7 +177,7 @@ function spotItems() {
       : `Each spot has its animals within ${SPOT_RADIUS} m. They start walking there when the hours begin, so allow them a moment.`));
   spots.forEach((s, i) => {
     const key = spotKey(s), open = openSpot === key;
-    if (s.next && !spots[i - 1]?.next) items.push(nextHeading());
+    if (s.part && s.part !== spots[i - 1]?.part) items.push(s.part === 'next' ? nextHeading() : el('p', { class: 'next' }, s.part === 'best' ? 'The best animals:' : 'The most other animals:'));
     items.push(el('div', { class: 'place' },
       el('button', { class: `item ${open ? 'selected' : ''}`, 'aria-expanded': open, on: () => toggleSpot(key) },
         el('span', { class: 'top' },
@@ -183,7 +192,7 @@ function spotItems() {
 
 function areaItems() {
   const items = [el('p', {}, areas.length
-    ? `Best first. A Great One is worth 10 points, a diamond or a rare fur 5 and any other animal 1.${next.length ? ' The next best animals are included.' : ''}`
+    ? `Best first. A Great One is worth 10 points, a diamond or a rare fur 5 and any other animal 1.${next.length ? ' The next best animals are included.' : ''}${filter() === '0' ? ' The areas of the best animals come first, and then the ones with the most animals.' : ''}`
     : NOTHING)];
   areas.forEach((a, i) => {
     const open = openArea === i;
@@ -365,8 +374,9 @@ function places() {
     label: wholeDay ? range(s.start, s.end) : null,
     text: `Spot ${i + 1}: ${needsText(s.needs)} ${range(s.start, s.end)}\n${summary(s.group)}\n${speciesList(s.group)}`,
   }));
+  const top = Math.max(...areas.map(a => a.value));
   return areas.map((a, i) => ({
-    ...a, radius: AREA_RADIUS + 250, color: '#e8a33d', strength: 0.10 + 0.22 * a.value / areas[0].value, open: openArea === i, hit: { area: i },
+    ...a, radius: AREA_RADIUS + 250, color: '#e8a33d', strength: 0.10 + 0.22 * a.value / top, open: openArea === i, hit: { area: i },
     text: `Area ${i + 1}: ${summary(a.group)}\n${speciesList(a.group)}`,
   }));
 }

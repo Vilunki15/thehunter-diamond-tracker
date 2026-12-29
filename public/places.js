@@ -35,6 +35,7 @@ function neighbours(points, radius) {
 }
 
 const sum = (list, f) => list.reduce((s, x) => s + f(x), 0);
+const bestFirst = (a, b) => b.value - a.value || b.animals[0].pct - a.animals[0].pct;
 
 /** Greedy grouping by home: the best circle first, its herds out, then the next one. */
 export function findAreas(entries, limit = 10) {
@@ -50,10 +51,21 @@ export function findAreas(entries, limit = 10) {
     if (!best || (best.value < 2 && areas.length)) break;   // a single good animal does not make an area
     const members = near[best.i].filter(k => free[k]);
     for (const k of members) free[k] = false;
-    const group = members.map(k => homes[k]).sort((a, b) => b.value - a.value || b.animals[0].pct - a.animals[0].pct);
+    const group = members.map(k => homes[k]).sort(bestFirst);
     areas.push({ value: best.value, group, x: sum(group, e => e.home.x) / group.length, z: sum(group, e => e.home.z) / group.length });
   }
   return areas;
+}
+
+/** Puts all other herds that live in the areas into them, and then adds the areas of the herds that are left. */
+export function extendAreas(areas, entries) {
+  const used = new Set(areas.flatMap(a => a.group.map(e => e.herd))), first = areas.map(a => {
+    const own = new Set(a.group.map(e => e.herd));
+    const group = entries.filter(e => own.has(e.herd) || (!used.has(e.herd) && e.home && Math.hypot(e.home.x - a.x, e.home.z - a.z) <= AREA_RADIUS)).sort(bestFirst);
+    for (const e of group) used.add(e.herd);
+    return { ...a, group, value: sum(group, e => e.value) };
+  });
+  return [...first, ...findAreas(entries.filter(e => !used.has(e.herd)))];
 }
 
 /** Prepares the search for spots. zones: zone id → { x, z }. */
@@ -115,15 +127,15 @@ export function spotFinder(entries, zones) {
 
   /**
    * The best spots, each herd in one spot only. hour: what is there at that hour; null: the best stays of the whole day.
-   * Equal spots: the longer stay first, then the one nearer to the player.
+   * Equal spots: the longer stay first, then the one nearer to the player. skip: herds that have a spot already.
    */
-  return function find({ hour = null, limit = 12, from = null } = {}) {
+  function find({ hour = null, limit = 12, from = null, skip = new Set() } = {}) {
     const spans = hour === null ? starts.map((_, s) => s) : [starts.findLastIndex(t => t <= hour)];
     const counts = where.map((row, e) => row.map((stand, s) => stand >= 0 && (hour !== null || staysOn(e, s))));
     const weight = new Float64Array(stands.length * spanCount);
     const weigh = (e, sign) => where[e].forEach((stand, s) => { if (counts[e][s]) weight[stand * spanCount + s] += sign * entries[e].value; });
-    entries.forEach((_, e) => weigh(e, 1));
-    const used = new Set(), spots = [];
+    const used = new Set(entries.flatMap((entry, e) => (skip.has(entry.herd) ? [e] : []))), spots = [];
+    entries.forEach((_, e) => { if (!used.has(e)) weigh(e, 1); });
     while (spots.length < limit) {
       let top = 0, ties = [];
       for (let stand = 0; stand < stands.length; stand++) {
@@ -144,9 +156,24 @@ export function spotFinder(entries, zones) {
       const { id, x, z, start, end, stand, spans: hours } = best;
       spots.push({
         id, x, z, start, end, value: top, needs: needs(best.herds, hours), day: day(stand),
-        group: best.herds.map(e => entries[e]).sort((a, b) => b.value - a.value || b.animals[0].pct - a.animals[0].pct),
+        group: best.herds.map(e => entries[e]).sort(bestFirst),
       });
     }
     return spots;
-  };
+  }
+
+  /** Keeps these spots, adds the other herds that are there for the whole stay, and then finds spots for the herds that are left. */
+  function extend(spots, options) {
+    const used = new Set(spots.flatMap(s => s.group.map(e => e.herd)));
+    const first = spots.map(spot => {
+      const stand = index.get(spot.id), close = new Set(near[stand]), own = new Set(spot.group.map(e => e.herd)), { start, end } = spot;
+      const during = starts.map((_, s) => s).filter(s => (start < end ? starts[s] >= start && endOf(s) <= end : starts[s] >= start || endOf(s) <= end));
+      const group = entries.filter(({ herd }, e) => own.has(herd) || (!used.has(herd) && during.every(s => close.has(where[e][s])))).sort(bestFirst);
+      for (const e of group) used.add(e.herd);
+      return { ...spot, group, day: day(stand) };
+    });
+    return [...first, ...find({ ...options, skip: used })];
+  }
+
+  return Object.assign(find, { extend });
 }

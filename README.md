@@ -26,6 +26,7 @@ The server listens to your own computer only (`127.0.0.1`), so nobody else on th
 
 Choose a species, and what to look for: diamonds, rare furs, 80% or better, 70% or better, or any animal. The number after each choice tells how many there are.
 If there are fewer than five, the list goes on with the ten next best animals.
+*Any animal* starts with the same places as *80% or better*, and then adds the places with the most other animals.
 
 A Great One is worth 10 points, a diamond or a rare fur 5 and any other listed animal 1. The percentage is the animal's place on the medal scale of its species: diamond starts at 90%, gold at 60% and silver at 20%.
 
