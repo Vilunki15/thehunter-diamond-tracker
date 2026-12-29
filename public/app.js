@@ -1,5 +1,5 @@
 /* Diamond Tracker: draws where the herds are, and finds the places worth visiting. */
-import { AREA_RADIUS, bearing, extendAreas, findAreas, legs, SPOT_RADIUS, slotAt, spotFinder } from './places.js';
+import { AREA_RADIUS, arrival, bearing, extendAreas, findAreas, legs, SPOT_RADIUS, slotAt, spotFinder } from './places.js';
 
 const $ = id => document.getElementById(id);
 const css = getComputedStyle(document.documentElement), color = name => css.getPropertyValue(`--${name}`).trim();
@@ -53,6 +53,12 @@ const herdName = herd => (herd.animals.length === 1 ? 'Loner' : `Herd of ${herd.
 
 const range = (start, end) => (end - start === 24 ? 'all day' : `${Math.floor(start)}–${Math.floor(end)}`);
 const slotRange = (species, i) => range(species.schedule[i].start, species.schedule[i + 1]?.start ?? 24);
+const clock = t => { const m = 5 * Math.round(12 * t); return `${Math.floor(m / 60) % 24}:${String(m % 60).padStart(2, '0')}`; };
+/** When the herd reaches the place of slot i. The birds that fly are left out, because the pace is a walking one. */
+function arrivalText(species, herd, i) {
+  const times = species.recreated ? null : arrival(species.schedule, i, zoneOf(herd, (i || species.schedule.length) - 1), zoneOf(herd, i));
+  return times && `arrives about ${[...new Set(times.map(clock))].join('–')}`;
+}
 const slotNow = species => slotAt(species.schedule, hour());
 const isDuring = ({ start, end }, t) => (start < end ? t >= start && t < end : t >= start || t < end);
 const zoneOf = (herd, i) => data.zones[herd.zones[i]];
@@ -276,14 +282,15 @@ function drawHerd() {
   if (!selected) return;
   const { species, herd } = selected, now = slotNow(species);
   const rows = species.schedule.map((slot, i) => {
-    const zone = zoneOf(herd, i), others = [];
+    const zone = zoneOf(herd, i), others = [], arrives = arrivalText(species, herd, i);
     if (zone) for (const other of species.herds) {
       if (other === herd) continue;
       const slots = other.zones.flatMap((z, k) => (z === herd.zones[i] ? [k] : []));
       if (slots.length) others.push({ other, text: `${herdName(other).toLowerCase()}, ${slots.map(k => slotRange(species, k)).join(', ')}` });
     }
     return el('tr', { class: i === now ? 'now' : '' }, el('td', {}, slotRange(species, i)), el('td', {}, needName(slot.need)),
-      el('td', {}, zone ? distance(zone) || 'on the map' : 'place not known', zone?.found ? el('div', { class: 'dim' }, 'you have found this') : null,
+      el('td', {}, zone ? distance(zone) || 'on the map' : 'place not known', arrives ? el('div', { class: 'dim' }, arrives) : null,
+        zone?.found ? el('div', { class: 'dim' }, 'you have found this') : null,
         ...others.map(o => el('div', { class: 'dim' }, 'also ', el('button', { class: 'link', type: 'button', on: () => select(species, o.other) }, o.text)))));
   });
   panel.replaceChildren(

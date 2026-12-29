@@ -1,5 +1,7 @@
 // The live feed: which animals are new, gone or harvested. It comes from comparing the saves of a reserve with each other.
 
+import { hash32 } from './formats.js';
+
 const CARCASS = 3600;        // seconds: how long the game keeps a dead animal, so a harvest can come this much after the death
 const MEDALS = ['diamond', 'gold', 'silver', 'bronze'];   // in the hunting log's order, and then no medal
 
@@ -19,16 +21,27 @@ export function compare(before, after) {
   return [...[...left.values()].flat().map(event('gone')), ...added.map(event('new'))];
 }
 
-/** The game's hunting log as { score, medal, at }. */
-export const harvests = log => (log.HarvestHistory ?? []).map(h => ({ score: h.Score, medal: MEDALS[h.TrophyScore] ?? '', at: Number(h.Timestamp) }));
+const SAME_SCORE = 0.06;
+const logName = species => hash32(`animal_${species.replaceAll('_', '')}_name`) >>> 0;
 
-/** Marks the lost animals that the player has harvested, and puts the newest change first. */
+/** The game's hunting log as { name, score, medal, at }. */
+export const harvests = log => (log.HarvestHistory ?? []).map(h => ({ name: h.SpeciesName >>> 0, score: h.Score, medal: MEDALS[h.TrophyScore] ?? '', at: Number(h.Timestamp) }));
+
+/**
+ * Marks the lost animals that the player has harvested, and puts the newest change first.
+ * A bad hit lowers the score in the log, so a lower score is enough when the species is the same. The closest scores go together first.
+ */
 export function markHarvests(events, log) {
-  const free = [...log];
-  return events.map(e => {
-    const i = e.kind !== 'gone' ? -1 : free.findIndex(h => Math.abs(h.score - e.animal.score) < 0.06 && h.at >= e.since && h.at <= e.at + CARCASS);
-    if (i < 0) return e;
-    const [{ medal, at }] = free.splice(i, 1);
-    return { ...e, kind: 'harvested', medal, at };
-  }).sort((a, b) => b.at - a.at);
+  const pairs = events.filter(e => e.kind === 'gone').flatMap(e => log
+    .filter(h => h.at >= e.since && h.at <= e.at + CARCASS)
+    .map(h => ({ e, h, lost: e.animal.score - h.score }))
+    .filter(({ h, lost }) => Math.abs(lost) < SAME_SCORE || (lost > 0 && h.name === logName(e.species))))
+    .sort((a, b) => Math.abs(a.lost) - Math.abs(b.lost));
+  const found = new Map(), used = new Set();
+  for (const { e, h } of pairs) {
+    if (found.has(e) || used.has(h)) continue;
+    found.set(e, h);
+    used.add(h);
+  }
+  return events.map(e => (found.has(e) ? { ...e, kind: 'harvested', medal: found.get(e).medal, at: found.get(e).at } : e)).sort((a, b) => b.at - a.at);
 }

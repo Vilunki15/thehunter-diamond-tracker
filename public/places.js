@@ -5,6 +5,8 @@ export const AREA_RADIUS = 800;   // metres
 export const SPOT_RADIUS = 250;   // metres: a distance you can watch and shoot from one stand
 const MIN_STAY = 2;                 // hours: a herd has to walk in first, so a shorter visit is not worth a plan
 const DAY = 24;
+const LEAVES_WITHIN = 0.5;          // hours: each herd has its own delay, which the game draws again every time it starts
+const WALK = 0.00054;               // hours of game time per metre: about 2 metres in a real second, stops included
 
 /** The compass direction in degrees: 0 is north, 90 east. North is towards smaller z. */
 export const bearing = (from, to) => (Math.atan2(to.x - from.x, from.z - to.z) * 180 / Math.PI + 360) % 360;
@@ -16,6 +18,13 @@ export function slotAt(schedule, t) {
   let i = 0;
   schedule.forEach((slot, k) => { if (slot.start <= t) i = k; });
   return i;
+}
+
+/** The earliest and the latest hour when a herd arrives for slot i, or null if it does not have to walk. */
+export function arrival(schedule, i, from, to) {
+  if (!from || !to || from === to) return null;
+  const { start } = schedule[i], end = schedule[i + 1]?.start ?? DAY, first = start + WALK * Math.hypot(to.x - from.x, to.z - from.z);
+  return first < end ? [first, first + (start ? LEAVES_WITHIN : 0)] : null;   // at midnight every herd leaves at once
 }
 
 /** For each point, the indices of the points within the radius, itself included. */

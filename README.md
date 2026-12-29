@@ -27,7 +27,7 @@ The server listens to your own computer only (`127.0.0.1`), so nobody else on th
 - **Areas:** good herds that live within 800 metres of each other.
 - **Animals:** every animal of your choice, best first.
 - **Herds:** every herd of the chosen species.
-- **Selected herd:** its places, hours, distance from you, and the other herds that use the same places.
+- **Selected herd:** its places, hours, about when it arrives, distance from you, and the other herds that use the same places.
 - **Measure a route:** the button in the corner of the map. Click A, B and as many more points as you like, and see the length and the compass direction of every part and the total.
 - **Live feed:** the newest changes in the corner of the map: *Harvested*, *Gone* and *New* animals. Click a row to see the herd.
 - **Clock:** move the slider and the markers move to the places of that hour.
@@ -66,7 +66,7 @@ Your settings and saves do not go in: the tool shows the animals of the computer
 ## Good to know
 
 - The places come from the game's daily schedule. They tell where a herd **should** be. It can be on its way, or running from you.
-- A herd leaves up to half an hour of game time after its hours begin, so be there about an hour after the start. The field guide tells what else can delay it.
+- A herd leaves up to half an hour of game time after its hours begin, and then it walks. The panel of a herd tells about when it arrives. The field guide tells what else can delay it.
 - Your own position is the last saved one, not live.
 - According to the game's files, fast travel to an outpost scares the animals within 190 metres of it. Choose one that is a little farther from the spot.
 - The places of some rabbits are not known, because they live in burrows.

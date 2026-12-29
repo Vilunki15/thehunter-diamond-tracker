@@ -6,7 +6,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import zlib from 'node:zlib';
-import { bearing, extendAreas, findAreas, legs, slotAt, SPOT_RADIUS, spotFinder } from '../public/places.js';
+import { arrival, bearing, extendAreas, findAreas, legs, slotAt, SPOT_RADIUS, spotFinder } from '../public/places.js';
 import { compare, harvests, markHarvests } from '../src/feed.js';
 import { hash32, readSave, u32 } from '../src/formats.js';
 import { drawTile, mapBox, mapImage, png } from '../src/mapimage.js';
@@ -104,6 +104,16 @@ describe('where to go', () => {
 
   test('the slot of an hour', () => assert.deepEqual([0, 5.99, 6, 23.9].map(t => slotAt(deer.schedule, t)), [0, 0, 1, 3]));
 
+  test('a herd arrives after its own delay and the walk', () => {
+    const slots = [{ start: 0 }, { start: 4 }, { start: 20 }], a = { x: 0, z: 0 }, b = { x: 600, z: 800 };
+    const round = times => times.map(t => Math.round(100 * t) / 100);
+    assert.deepEqual(round(arrival(slots, 2, a, b)), [20.54, 21.04]);
+    assert.deepEqual(round(arrival(slots, 0, a, b)), [0.54, 0.54]);      // no delay at midnight
+    assert.equal(arrival(slots, 1, a, a), null);                         // it is there already
+    assert.equal(arrival(slots, 1, undefined, b), null);
+    assert.equal(arrival(slots, 0, a, { x: 0, z: 9000 }), null);         // too far for these hours
+  });
+
   test('the live feed tells the new, lost and harvested animals', () => {
     const a = (kg, score) => ({ male: true, kg, score }), herd = (...animals) => ({ zones: [1, 2], animals });
     const boars = (...herds) => ({ key: 'wild_boar', name: 'Wild boar', herds }), ducks = (...herds) => ({ key: 'mallard', recreated: true, herds });
@@ -115,6 +125,15 @@ describe('where to go', () => {
     const marked = markHarvests(events, log([151.235, 0, 2100], [20, 4, 900]));
     assert.deepEqual([...brief(marked), marked[0].medal], [['harvested', 224.59, 2100], ['gone', 50, 2000], ['new', 60, 2000], 'diamond'], 'a harvest from before the earlier save is another animal');
     assert.deepEqual([compare(after, after), harvests({})], [[], []]);
+  });
+
+  test('a harvest whose score a bad hit has lowered is found by its species', () => {
+    const gone = score => ({ kind: 'gone', at: 2000, since: 1000, species: 'roe_deer', animal: { score } });
+    const log = (SpeciesName, Score) => harvests({ HarvestHistory: [{ SpeciesName, Score, TrophyScore: 3, Timestamp: 1500 }] });
+    const kinds = (events, l) => markHarvests(events, l).map(e => [e.kind, e.animal.score]).sort();
+    assert.deepEqual(kinds([gone(60), gone(49.8)], log(2517363987, 49.15)), [['gone', 60], ['harvested', 49.8]], 'the closest one');
+    assert.deepEqual(kinds([gone(49.8)], log(1670486158, 49.15)), [['gone', 49.8]], 'a wild boar is not a roe deer');
+    assert.deepEqual(kinds([gone(49)], log(2517363987, 49.15)), [['gone', 49]], 'a hit never raises the score');
   });
 
   test('a route tells the length and the compass direction of each part', () => {
