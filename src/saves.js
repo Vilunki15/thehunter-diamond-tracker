@@ -3,12 +3,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readSave, u32 } from './formats.js';
 import { displayName, medalLimits, NEEDS, pickFur, populationKey, reserve, species } from './gamedata.js';
-import { mapsDir, savesDir } from './paths.js';
-import { isNamed, reserveInfo } from './reserves.js';
+import { mapBox } from './mapimage.js';
+import { savesDir } from './paths.js';
+import { isNamed, reserveName } from './reserves.js';
 
 // Observed by the author of Animal Population Scanner: waterfowl are often created anew when a reserve loads.
 const WATERFOWL = ['goose', 'mallard', 'teal', 'wigeon', 'duck', 'goldeneye', 'gadwall', 'pintail'];
 
+const VISITED = 2;     // the state of a map icon
 const RARE = 0.01;   // a fur that fewer than one animal in a hundred has
 
 const savePath = name => path.join(savesDir(), name);
@@ -18,7 +20,7 @@ const modified = file => fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs;
 
 /** Changes whenever a save that affects the reserve's view changes. */
 export function stamp(id) {
-  return [populationFile(id), 'found_need_zones_adf', 'playerinformation_adf'].map(n => modified(savePath(n)) ?? 0).join('-');
+  return [populationFile(id), 'found_need_zones_adf', 'playerinformation_adf', 'collectibles_adf', `found_icons_${id}`].map(n => modified(savePath(n)) ?? 0).join('-');
 }
 
 /** Extra data the map can do without: a missing or half-written file is skipped. */
@@ -39,6 +41,17 @@ function foundZones(id) {
   const own = readOptional('found_need_zones_adf').NZData?.find(r => r.ReserveId === id);
   return new Set(own?.NeedZoneData.map(z => u32(z.NeedZoneId)));
 }
+
+/**
+ * The outposts, and whether the player has visited each of them. The state of the map icon tells it.
+ * The list of unlocked places lacks many of them, so it only helps with the outposts whose icon is not known (null = cannot tell).
+ */
+function outposts(id, list) {
+  const icons = readOptional(`found_icons_${id}`).IconData ?? [], unlocked = readOptional('collectibles_adf').Collectables ?? [];
+  const visited = new Set(icons.filter(i => i.State === VISITED).map(i => toId(i.Id)).concat(unlocked.map(toId)));
+  return list.map(({ name, x, z, trigger, icon }) => ({ name, x, z, visited: visited.has(icon) || visited.has(trigger) || (icon ? false : null) }));
+}
+const toId = v => BigInt.asUintN(64, BigInt(v));
 
 /** The medal and the position within the species' score range (0–100 %). */
 export function rate(score, great, { lo, hi }, limits) {
@@ -101,12 +114,11 @@ export function load(id) {
     });
   }
   list.sort((a, b) => (a.name < b.name ? -1 : 1));
-  const { name, image, ox, oz, scale } = reserveInfo(id);
   return {
-    id, name, stamp: version, species: list, zones, clock, player: position,
+    id, name: reserveName(id), stamp: version, species: list, zones, clock, player: position,
     replaced, added: [...unseen].map(hash => displayName(types.get(world.species.get(hash).typeId)?.key ?? 'unknown species')),
     savedAt: modified(savePath(populationFile(id))) / 1000,
-    image: image && mapsDir() ? { ox, oz, scale } : null,
+    outposts: outposts(id, world.outposts), area: world.area, image: mapBox(id),
   };
 }
 
@@ -119,6 +131,6 @@ function hasAnimals(id) {
 /** The reserves that have a save, most recently played first. */
 export function available() {
   return fs.readdirSync(savesDir()).map(f => /^animal_population_(\d+)$/.exec(f)?.[1]).filter(Boolean).map(Number).filter(hasAnimals)
-    .map(id => ({ id, name: reserveInfo(id).name, savedAt: modified(savePath(populationFile(id))) / 1000 }))
+    .map(id => ({ id, name: reserveName(id), savedAt: modified(savePath(populationFile(id))) / 1000 }))
     .sort((a, b) => b.savedAt - a.savedAt);
 }

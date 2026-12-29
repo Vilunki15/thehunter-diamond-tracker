@@ -5,10 +5,11 @@ const $ = id => document.getElementById(id);
 const css = getComputedStyle(document.documentElement), color = name => css.getPropertyValue(`--${name}`).trim();
 const NEED = { eat: ['Feeding', color('eat')], drink: ['Drinking', color('drink')], rest: ['Resting', color('rest')] };
 const QUALITIES = ['great', 'diamond', 'fur', 'good'];       // the best first
-const COLOR = Object.fromEntries([...QUALITIES, 'you'].map(q => [q, color(q)]));
+const COLOR = Object.fromEntries([...QUALITIES, 'you', 'outpost'].map(q => [q, color(q)]));
 const POINTS = { great: 10, diamond: 5, fur: 5, good: 1 };
 const FEW = 5, NEXT_BEST = 10;                              // fewer wanted animals than FEW: the next best can be shown too
 const TILE = 32, GRID = 256;
+const BASE = color('base'), EDGE = '#0b0e0f';
 const TABS = ['spots', 'areas', 'animals', 'herds'];
 const DIRECTIONS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
 
@@ -67,7 +68,7 @@ function homeOf(herd) {
   return zones.length ? { x: mean('x'), z: mean('z') } : null;
 }
 function region(p) {
-  const b = bounds(), dx = (p.x - (b.x0 + b.x1) / 2) / (b.x1 - b.x0), dz = (p.z - (b.z0 + b.z1) / 2) / (b.z1 - b.z0);
+  const b = data.area, dx = (p.x - (b.x0 + b.x1) / 2) / (b.x1 - b.x0), dz = (p.z - (b.z0 + b.z1) / 2) / (b.z1 - b.z0);
   if (Math.hypot(dx, dz) < 0.14) return 'Middle of the map';
   const name = direction(dx, dz);
   return name[0].toUpperCase() + name.slice(1);
@@ -322,21 +323,13 @@ function update() { drawList(); drawHerd(); draw(); }
 const toScreen = p => [(p.x - view.x) * view.scale + canvas.clientWidth / 2, (p.z - view.z) * view.scale + canvas.clientHeight / 2];
 const toWorld = (px, py) => ({ x: (px - canvas.clientWidth / 2) / view.scale + view.x, z: (py - canvas.clientHeight / 2) / view.scale + view.z });
 
-function bounds() {
-  if (image && data.image) {
-    const m = 800 / (data.image.scale * image.naturalWidth);
-    return { x0: data.image.ox, z0: data.image.oz, x1: data.image.ox + image.naturalWidth * m, z1: data.image.oz + image.naturalHeight * m };
-  }
-  const p = Object.values(data.zones)[0] ?? { ox: 0, oz: 0 };
-  return { x0: p.ox, z0: p.oz, x1: p.ox + TILE * GRID, z1: p.oz + TILE * GRID };
-}
 function fit(points, part = 1, max = 1) {
   const xs = points.map(p => p.x), zs = points.map(p => p.z);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
   view.x = (x0 + x1) / 2; view.z = (z0 + z1) / 2;
   view.scale = Math.min(max, part * Math.min(canvas.clientWidth / Math.max(x1 - x0, 1), canvas.clientHeight / Math.max(z1 - z0, 1)));
 }
-function fitMap() { const b = bounds(); fit([{ x: b.x0, z: b.z0 }, { x: b.x1, z: b.z1 }]); }
+function fitMap() { const b = data.area; fit([{ x: b.x0, z: b.z0 }, { x: b.x1, z: b.z1 }]); }
 
 function fillZone(zone, fill, edge) {
   const s = TILE * view.scale, own = new Set(zone.tiles), lines = new Path2D();
@@ -352,13 +345,16 @@ function fillZone(zone, fill, edge) {
   }
   g.fill(); g.stroke(lines);
 }
-function shape(x, y, kind, r) {
+function shape(x, y, kind, r, hollow = false) {
   g.beginPath();
   if (kind === 'diamond') { g.moveTo(x, y - r * 1.25); g.lineTo(x + r * 1.1, y); g.lineTo(x, y + r * 1.25); g.lineTo(x - r * 1.1, y); }
   else if (kind === 'fur') { g.moveTo(x, y - r * 1.4); g.lineTo(x + r * 1.35, y + r); g.lineTo(x - r * 1.35, y + r); }
   else if (kind === 'great') for (let i = 0; i < 10; i++) { const k = i % 2 ? r * 0.65 : r * 1.6, a = Math.PI * i / 5; g.lineTo(x + k * Math.sin(a), y - k * Math.cos(a)); }
+  else if (kind === 'outpost') { g.moveTo(x, y - r * 1.3); g.lineTo(x + r * 1.2, y - r * 0.1); g.lineTo(x + r * 1.2, y + r); g.lineTo(x - r * 1.2, y + r); g.lineTo(x - r * 1.2, y - r * 0.1); }
   else g.arc(x, y, r, 0, 7);
-  g.closePath(); g.fillStyle = COLOR[kind]; g.strokeStyle = '#0b0e0f'; g.lineWidth = 2; g.stroke(); g.fill();
+  g.closePath(); g.lineWidth = hollow ? 4.5 : 2; g.strokeStyle = EDGE; g.stroke();
+  g.fillStyle = hollow ? EDGE : COLOR[kind]; g.fill();
+  if (hollow) { g.lineWidth = 1.7; g.strokeStyle = COLOR[kind]; g.stroke(); }
 }
 function drawLabels(labels) {
   const taken = [];
@@ -408,11 +404,11 @@ function draw() {
   const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
   if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  g.fillStyle = '#14181a'; g.fillRect(0, 0, w, h);
+  g.fillStyle = BASE; g.fillRect(0, 0, w, h);
   hits = [];
   if (!data) return;
   if (image) {
-    const b = bounds(), [x, y] = toScreen({ x: b.x0, z: b.z0 });
+    const b = data.image, [x, y] = toScreen({ x: b.x0, z: b.z0 });
     g.globalAlpha = 0.72; g.drawImage(image, x, y, (b.x1 - b.x0) * view.scale, (b.z1 - b.z0) * view.scale); g.globalAlpha = 1;
   }
   if ($('l-found').checked) drawFound();
@@ -423,6 +419,7 @@ function draw() {
     const i = slotAt(e.species.schedule, spot.start), zone = zoneOf(e.herd, i);
     if (zone) fillZone(zone, needColor(e.species.schedule[i].need) + '88');
   }
+  if ($('l-outposts').checked) drawOutposts();
   if (selected) drawRoute();
   if ($('l-markers').checked) for (const e of [...entries, ...next].sort((a, b) => a.value - b.value)) {
     const zone = zoneNow(e.species, e.herd), i = slotNow(e.species);
@@ -436,6 +433,13 @@ function draw() {
   if (data.player) {
     const [x, y] = toScreen({ x: data.player[0], z: data.player[1] });
     shape(x, y, 'you', 6); hits.push({ x, y, r: 9, text: 'You (the last saved position)' });
+  }
+}
+function drawOutposts() {
+  for (const o of data.outposts) {
+    const [x, y] = toScreen(o), closed = o.visited === false;
+    shape(x, y, 'outpost', 5, closed);
+    hits.push({ x, y, r: 9, text: [o.name, closed ? 'You have not visited this yet' : '', distance(o)].filter(Boolean).join('\n') });
   }
 }
 function drawFound() {
@@ -482,7 +486,7 @@ async function load(id, keep = false) {
   try {
     const fresh = await get(`/api/reserve/${id}`);
     let freshImage = keep ? image : null;
-    if (!keep && fresh.image) {
+    if (!keep) {
       freshImage = new Image(); freshImage.src = `/map/${id}`;
       await freshImage.decode().catch(() => { freshImage = null; });
     }
@@ -525,7 +529,7 @@ $('filter').addEventListener('change', filterChanged);
 $('hour').addEventListener('input', () => { setHour(hour()); hourChanged(); });
 $('game-clock').addEventListener('click', () => { useGameClock(); hourChanged(); });
 $('whole-map').addEventListener('click', () => { if (data) { selected = null; openArea = null; openSpot = null; fitMap(); update(); } });
-for (const id of ['l-places', 'l-markers', 'l-found']) $(id).addEventListener('change', draw);
+for (const id of ['l-places', 'l-markers', 'l-outposts', 'l-found']) $(id).addEventListener('change', draw);
 for (const name of TABS) $(`t-${name}`).addEventListener('click', () => {
   tab = name;
   for (const t of TABS) $(`t-${t}`).setAttribute('aria-selected', t === name);

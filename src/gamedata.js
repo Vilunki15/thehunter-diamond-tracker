@@ -1,5 +1,6 @@
-// The game's own data: score ranges, daily schedules and need zone locations.
+// The game's own data: score ranges, daily schedules, need zone locations and the reserve's place on its map.
 import { hash32 as h, parseAdf, parseRtpc, readArchived, sarcFiles, splitAdf, u32, walk } from './formats.js';
+import { readOutposts } from './outposts.js';
 import { archiveDir, NotFound } from './paths.js';
 import { namedReserves } from './reserves.js';
 
@@ -9,6 +10,9 @@ const CACHED_RESERVES = 4;
 export const NEEDS = { 1: 'eat', 2: 'drink', 3: 'rest' };
 
 const CLASS = 0x1473B179, NAME = 0xD31AB684, TYPE_ID = 0x19B8918C, FUR_NAME = 0xF336B29F;
+// The names behind these hashes are not known.
+const LOCATION = 0x7F2E9BEE, MAP_CENTRE = 0x0AA91229, AREA_MIN = 0x26CFBDD1, AREA_MAX = 0x1DA84444, SPAWN_POINTS = 0x7F199FEF;
+const HALF_MAP = 8192;       // metres from the centre of the game's map to its edge
 const SLOTS = Array.from({ length: 16 }, (_, i) => h(`schedule_${i}`));
 const DISPLAY_NAMES = {
   eu_rabbit: 'European rabbit', eu_hare: 'European hare', eu_bison: 'European bison', prong_horn: 'Pronghorn',
@@ -99,7 +103,10 @@ const populationNodes = data => parseRtpc(data).children.find(n => n.hash === h(
 
 const reserveCache = new Map();
 
-/** The species and all need zones of a reserve: { species: Map, zones: Map }. */
+/**
+ * What the game's files tell about a reserve: { species: Map, zones: Map, outposts, spawnFile, area, map }.
+ * `area` is the hunting area, and `map` the north-west corner of the game's map, both in metres.
+ */
 export function reserve(id) {
   const result = reserveCache.get(id) ?? readReserve(id);
   reserveCache.delete(id);
@@ -138,5 +145,11 @@ function readReserve(id) {
       });
     }
   }
-  return { species: speciesHere, zones };
+  const place = parseRtpc(files.get(`${file}.bin`)).children.find(n => n.hash === LOCATION).props;
+  const [x0, , z0] = place.get(AREA_MIN), [x1, , z1] = place.get(AREA_MAX), centre = place.get(MAP_CENTRE);   // with the signs changed
+  const spawnFile = `${place.get(SPAWN_POINTS)}.bl`;
+  return {
+    species: speciesHere, zones, outposts: readOutposts(id, spawnFile), spawnFile,
+    area: { x0, z0, x1, z1 }, map: { x: -centre[0] - HALF_MAP, z: -centre[2] - HALF_MAP },
+  };
 }

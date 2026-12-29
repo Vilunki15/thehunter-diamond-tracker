@@ -24,6 +24,8 @@ The server listens to your own computer only (`127.0.0.1`), so nobody else on th
 - **Selected herd:** its places, hours, distance from you, and the other herds that use the same places.
 - **Clock:** move the slider and the markers move to the places of that hour.
 
+The background is the game's own map. The small houses are the outposts: a filled one you have visited, and a hollow one you have not. Point at a house to see its name.
+
 A marker shows where a herd is at the hour on the clock. A circle shows where it is best to wait for it, at the hours next to its number. A herd walks about a kilometre between its places during a day, so the two are often apart.
 
 Choose a species, and what to look for: diamonds, rare furs, 80% or better, 70% or better, or any animal. The number after each choice tells how many there are.
@@ -41,6 +43,7 @@ The map updates by itself when the game saves.
 - The places come from the game's daily schedule. They tell where a herd **should** be. It can be on its way, or running from you.
 - A herd starts walking when its hours begin, so it arrives a little later.
 - Your own position is the last saved one, not live.
+- According to the game's files, fast travel to an outpost scares the animals within 190 metres of it. Choose one that is a little farther from the spot.
 - The places of some rabbits are not known, because they live in burrows.
 - The game may create the waterfowl herds anew when the reserve loads.
 - The special furs of Great Ones are not told.
@@ -60,23 +63,20 @@ The tool reads species, score limits, schedules and places from your installed g
 - **"place not known"** for some herds: the update changed the map after your save was made.
 - **"Not shown: …"**: the update changed that species. The game replaces its animals when you next play on the reserve, so the saved ones are no use.
 - **"New here after a game update: …"**: play on the reserve once, and the map shows the new species too.
-- **"Reserve 23"**: a new reserve works, but its name and background picture are missing until they are added to `src/reserves.js`.
+- **"Reserve 23"**: a new reserve works, but its name is missing until it is added to `src/reserves.js`. After that, `npm run outposts` collects the names of its outposts.
 
 If an update changes the file format itself, the page shows an error and `npm test` tells which part broke. Your saves are safe in every case.
 
 ## Settings
 
-The game, the saves and the map pictures are found automatically. If something is not found, create `config.json` in this folder:
+The game and the saves are found automatically. If something is not found, create `config.json` in this folder:
 
 ```json
 {
   "game_dir": "F:\\Steam\\steamapps\\common\\theHunterCotW",
-  "saves_dir": "C:\\Users\\NAME\\Documents\\Avalanche Studios\\COTW\\Saves\\NUMBER",
-  "maps_dir": "C:\\path\\AnimalPopulationScanner\\data\\Maps"
+  "saves_dir": "C:\\Users\\NAME\\Documents\\Avalanche Studios\\COTW\\Saves\\NUMBER"
 }
 ```
-
-The map pictures are read from the Animal Population Scanner folder. They are not part of this project.
 
 ## Development
 
@@ -84,6 +84,8 @@ The map pictures are read from the Animal Population Scanner folder. They are no
 - `src/server.js` answers the browser's requests.
 - `src/formats.js` reads the game's file formats.
 - `src/gamedata.js` gets the species, furs, schedules and places from the game's archives.
+- `src/outposts.js` gets the outposts. Their names and icon ids are in `src/outposts.json`, which `npm run outposts` makes from the game's files.
+- `src/mapimage.js` puts the background together from the game's map tiles.
 - `src/saves.js` combines them with your saves.
 - `public/places.js` finds the areas and the spots.
 - `public/app.js` is the user interface.

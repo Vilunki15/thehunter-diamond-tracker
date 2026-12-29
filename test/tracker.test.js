@@ -5,8 +5,12 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
+import zlib from 'node:zlib';
 import { extendAreas, findAreas, slotAt, SPOT_RADIUS, spotFinder } from '../public/places.js';
 import { hash32, readSave, u32 } from '../src/formats.js';
+import { drawTile, mapBox, mapImage, png } from '../src/mapimage.js';
+import { savedId } from '../src/outposts.js';
+import { namedReserves, reserveName } from '../src/reserves.js';
 import { medalLimits, pickFur, reserve, species } from '../src/gamedata.js';
 import { archiveDir, savesDir } from '../src/paths.js';
 import * as saves from '../src/saves.js';
@@ -39,6 +43,21 @@ describe('calculations', () => {
     assert.equal(limit(0.8, 2.1), 1.97, 'eastern cottontail rabbit: 64-bit numbers give 1.96');
     assert.equal(limit(1.5, 5), 4.64, 'western capercaillie: 64-bit numbers give 4.65');
     assert.equal(limit(3, 4.8), 4.62, 'wild turkey');
+  });
+
+  test('the save turns the parts of an id around', () => assert.equal(savedId(0x0000765C2DA658C5n), 0x58C52DA6765C0000n));
+
+  test('a map tile is unpacked and written as a picture', () => {
+    const side = 512, tile = Buffer.alloc(side * side / 2), picture = Buffer.alloc(3 * side * side);
+    tile.writeUInt16LE(0xF800, 0);            // the first block: red, blue and two colours between them
+    tile.writeUInt16LE(0x001F, 2);
+    tile.writeUInt32LE(0b11100100, 4);
+    drawTile(tile, picture, side, 0, 0);
+    assert.deepEqual([...picture.subarray(0, 15)], [255, 0, 0, 0, 0, 255, 170, 0, 85, 85, 0, 170, 0, 0, 0]);
+    const file = png(picture, side, side), size = file.readUInt32BE(33), rows = zlib.inflateSync(file.subarray(41, 41 + size));
+    assert.equal(file.toString('hex', file.length - 12), '0000000049454e44ae426082', 'the well-known end of a PNG file, with its checksum');
+    assert.deepEqual([file.readUInt32BE(16), file.readUInt32BE(20), rows.length], [side, side, (3 * side + 1) * side]);
+    assert.deepEqual([...rows.subarray(0, 7)], [0, 255, 0, 0, 0, 0, 255]);
   });
 
   test('the seed gives the fur, and only the rare ones are told', () => {
@@ -177,6 +196,48 @@ describe('the game files', { skip: !hasGame && 'the game or its saves were not f
       assert.equal(new Set(doc.Populations.map(p => u32(p.NameHashId))).size, doc.Populations.length, name);
       assert.ok(d.added.length <= reserve(id).species.size, name);
     }
+  });
+
+  test('the map and the places use the same coordinates', () => {
+    for (const id of namedReserves()) {
+      const { area, zones, outposts } = reserve(id), box = mapBox(id), name = reserveName(id);
+      assert.deepEqual([area.x1 - area.x0, area.z1 - area.z0], [8192, 8192], name);
+      assert.ok(box.x0 < area.x0 && box.z0 < area.z0 && box.x1 >= area.x1 && box.z1 >= area.z1, name);
+      const isIn = (b, p) => p.x > b.x0 && p.x < b.x1 && p.z > b.z0 && p.z < b.z1;
+      assert.ok(outposts.length >= 9 && outposts.every(o => isIn(box, o)), name);   // a few stand just outside the hunting area
+      assert.ok([...zones.values()].every(z => isIn(area, z) && z.ox === area.x0 && z.oz === area.z0), name);
+    }
+  });
+
+  test('the drinking places are on the shores of the map', () => {
+    // Te Awaroa: every place must have both water and land within 60 metres, which fails if the map is out of place.
+    const id = 10, box = mapBox(id), file = mapImage(id), side = file.readUInt32BE(16), rows = zlib.inflateSync(file.subarray(41, 41 + file.readUInt32BE(33)));
+    const isWater = (x, z) => {
+      const o = Math.floor((z - box.z0) / 4) * (3 * side + 1) + 1 + 3 * Math.floor((x - box.x0) / 4);
+      return rows[o + 2] > rows[o] + 12;
+    };
+    const drinking = new Set(saves.load(id).species.flatMap(s => s.herds.flatMap(h => h.zones.filter((_, i) => s.schedule[i].need === 'drink'))));
+    const share = shift => {
+      const zones = [...drinking].map(z => reserve(id).zones.get(z)).filter(Boolean);
+      const isShore = z => {
+        const seen = z.tiles.flatMap(t => [0, 1, 2, 3].map(k => isWater(z.ox + (t % 256) * 32 + 8 + 16 * (k & 1) + shift, z.oz + Math.floor(t / 256) * 32 + 8 + 16 * (k >> 1))));
+        return seen.includes(true) && seen.includes(false);
+      };
+      return zones.filter(isShore).length / zones.length;
+    };
+    assert.ok(share(0) > 0.8, `on the shore: ${share(0)}`);
+    assert.ok(share(0) > share(200) + 0.2 && share(0) > share(-200) + 0.2, 'a map 200 metres off would show');
+  });
+
+  test('the outposts have names, and the visited ones are known', () => {
+    for (const id of namedReserves().filter(i => i !== 22)) {   // most of Texas has no names yet
+      const { outposts } = reserve(id), named = outposts.filter(o => o.name !== 'Outpost');
+      assert.ok(named.length >= outposts.length - 1, reserveName(id));
+    }
+    const at = Object.fromEntries(reserve(0).outposts.map(o => [o.name, o]));
+    assert.ok(at['Spreeberg Western Outpost'].x < at['Spreeberg Outpost'].x && at['Schonfeldt Eastern Outpost'].x > at['Schonfeldt Outpost'].x);
+    const all = saves.available().flatMap(r => saves.load(r.id).outposts);
+    assert.ok(all.some(o => o.visited) && all.every(o => [true, false, null].includes(o.visited)));
   });
 
   test('the fur shares of each gender add up to one', () => {

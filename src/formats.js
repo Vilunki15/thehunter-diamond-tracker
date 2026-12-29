@@ -42,8 +42,9 @@ const cString = (b, o) => b.toString('latin1', o, b.indexOf(0, o));
 
 // --- ADF: saves and need zone maps -------------------------------------------
 
+const CHAR = 0x580D0A62, STRING = 0x8955583E;
 const PRIMITIVES = new Map([
-  [0x0CA2821D, [1, (b, o) => b.readUInt8(o)]], [0x580D0A62, [1, (b, o) => b.readInt8(o)]],
+  [0x0CA2821D, [1, (b, o) => b.readUInt8(o)]], [CHAR, [1, (b, o) => b.readInt8(o)]],
   [0xD13FCF93, [2, (b, o) => b.readInt16LE(o)]], [0x86D152BD, [2, (b, o) => b.readUInt16LE(o)]],
   [0x192FE633, [4, (b, o) => b.readInt32LE(o)]], [0x075E4E4F, [4, (b, o) => b.readUInt32LE(o)]],
   [0xAF41354F, [8, (b, o) => toNumber(b.readBigInt64LE(o))]],
@@ -84,12 +85,14 @@ export function parseAdf(b) {
   const root = b.readUInt32LE(instanceAt + 4), base = b.readUInt32LE(instanceAt + 8);
 
   function readArray(type, o, n) {
-    const primitive = PRIMITIVES.get(type), size = primitive ? primitive[0] : types.get(type).size;
+    if (type === CHAR) return b.subarray(o, o + n);   // a text, which can be tens of megabytes
+    const primitive = PRIMITIVES.get(type), size = primitive?.[0] ?? types.get(type)?.size ?? 8;
     return Array.from({ length: n }, (_, i) => readValue(type, o + i * size));
   }
   function readValue(hash, o) {
     const primitive = PRIMITIVES.get(hash);
     if (primitive) return primitive[1](b, o);
+    if (hash === STRING) return cString(b, base + b.readUInt32LE(o));
     const type = types.get(hash);
     if (!type) return null;
     switch (type.kind) {
@@ -122,17 +125,21 @@ export function readSave(file) {
 
 // --- RTPC: settings trees ----------------------------------------------------
 
-/** Returns the root node: { hash, props: Map, children }. */
+const FLOATS = { 4: 2, 5: 3, 6: 4, 7: 9, 8: 16 };   // vectors and matrices by property type
+
+/** Returns the root node: { hash, props: Map, children }. A 64-bit id is a BigInt. */
 export function parseRtpc(b) {
   if (b.toString('latin1', 0, 4) !== 'RTPC') throw new Error('not an RTPC file');
   function readNode(o) {
     const data = b.readUInt32LE(o + 4), propCount = b.readUInt16LE(o + 8), childCount = b.readUInt16LE(o + 10);
     const props = new Map();
     for (let i = 0; i < propCount; i++) {
-      const q = data + 9 * i, type = b[q + 8];
-      if (type === 1) props.set(b.readUInt32LE(q), b.readUInt32LE(q + 4));
-      else if (type === 2) props.set(b.readUInt32LE(q), b.readFloatLE(q + 4));
-      else if (type === 3) props.set(b.readUInt32LE(q), cString(b, b.readUInt32LE(q + 4)));
+      const q = data + 9 * i, key = b.readUInt32LE(q), value = b.readUInt32LE(q + 4), type = b[q + 8];   // a long value is an offset
+      if (type === 1) props.set(key, value);
+      else if (type === 2) props.set(key, b.readFloatLE(q + 4));
+      else if (type === 3) props.set(key, cString(b, value));
+      else if (type in FLOATS) props.set(key, Array.from({ length: FLOATS[type] }, (_, k) => b.readFloatLE(value + 4 * k)));
+      else if (type === 13) props.set(key, b.readBigUInt64LE(value));
     }
     const q = (data + 9 * propCount + 3) & ~3;
     return { hash: b.readUInt32LE(o), props, children: Array.from({ length: childCount }, (_, i) => readNode(q + 12 * i)) };

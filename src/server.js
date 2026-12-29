@@ -2,8 +2,8 @@
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
-import { mapsDir, ROOT } from './paths.js';
-import { reserveInfo } from './reserves.js';
+import { mapImage } from './mapimage.js';
+import { ROOT } from './paths.js';
 import * as saves from './saves.js';
 
 const PAGES = {
@@ -26,8 +26,8 @@ async function respond(url) {
   const id = Number(number);
   if (what === 'api/stamp') return json(saves.stamp(id));
   if (what === 'api/reserve') return json(saves.load(id));
-  const { image } = reserveInfo(id), dir = mapsDir();
-  return image && dir ? { type: 'image/png', body: await fs.readFile(path.join(dir, image)) } : null;
+  const body = mapImage(id);
+  return body && { type: 'image/png', body };
 }
 
 async function handle(req, res) {

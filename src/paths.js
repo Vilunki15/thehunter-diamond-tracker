@@ -1,4 +1,4 @@
-// Finds the game, the saves and the map images on this computer. config.json overrides the search.
+// Finds the game and the saves on this computer. config.json overrides the search.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -61,10 +61,4 @@ export function savesDir() {
   }
   if (!found.length) throw new NotFound('No saves were found. Add "saves_dir" to config.json.');
   return found.sort((a, b) => b.time - a.time)[0].dir;
-}
-
-/** The map images come from the Animal Population Scanner folder. Without them the background is empty. */
-export function mapsDir() {
-  return [config().maps_dir, path.join(path.dirname(ROOT), 'AnimalPopulationScanner', 'data', 'Maps')]
-    .find(d => d && isDir(d)) ?? null;
 }

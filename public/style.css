@@ -1,6 +1,6 @@
 :root {
   --base: #14181a; --panel: #1c2225; --border: #323b40; --text: #e8ecea; --dim: #9fabab;
-  --accent: #e8a33d; --diamond: #6fd3ff; --great: #ff6fd0; --fur: #8f6bff; --good: #f2d25c; --you: #ff4b4b;
+  --accent: #e8a33d; --diamond: #6fd3ff; --great: #ff6fd0; --fur: #8f6bff; --good: #f2d25c; --you: #ff4b4b; --outpost: #f4f1e6;
   --eat: #a8e632; --drink: #3fa9ff; --rest: #d9661a;   /* also told apart by colour-blind eyes */
   color-scheme: dark; font: 14px/1.45 "Segoe UI", system-ui, sans-serif;
 }
@@ -78,5 +78,8 @@ canvas.dragging { cursor: grabbing; }
 .key .diamond { background: var(--diamond); border-radius: 1px; transform: rotate(45deg) scale(.9); }
 .key .great { background: var(--great); border-radius: 0; clip-path: polygon(50% 0, 63% 36%, 100% 38%, 71% 60%, 81% 100%, 50% 77%, 19% 100%, 29% 60%, 0 38%, 37% 36%); width: 13px; height: 13px; }
 .key .fur { background: var(--fur); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); width: 12px; }
+.key .outpost { background: var(--outpost); border-radius: 0; clip-path: polygon(50% 0, 100% 48%, 100% 100%, 0 100%, 0 48%); width: 12px; height: 11px; }
+.key .closed { position: relative; }
+.key .closed::after { content: ""; position: absolute; inset: 2px; background: #0b0e0f; clip-path: inherit; }
 .key .you { background: var(--you); }
 @media (max-width: 900px) { body { grid-template-columns: 1fr; grid-template-rows: 45vh 1fr; } main { order: -1; } aside { border-right: 0; } #herd { width: min(330px, calc(100% - 24px)); } }
