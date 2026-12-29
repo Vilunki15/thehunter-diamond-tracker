@@ -3,6 +3,10 @@
 Shows the herds of theHunter: Call of the Wild on a map, and tells where and when to find the good animals.
 The tool **only reads** the game's files and saves. It never changes them, and it does not touch a running game.
 
+This is an unofficial tool made by a fan, and it is free.
+Parts of the materials used are property of Fatalist Development or its affiliates. All rights reserved.
+This material is not approved or endorsed by Fatalist Development AB or any of its affiliates.
+
 ## Start
 
 - **From the zip package:** extract the whole zip, and double-click `start.bat`. Node.js is included.
