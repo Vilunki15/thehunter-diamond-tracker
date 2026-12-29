@@ -7,14 +7,15 @@ const NEED = { eat: ['Feeding', color('eat')], drink: ['Drinking', color('drink'
 const QUALITIES = ['great', 'diamond', 'fur', 'good'];       // the best first
 const COLOR = Object.fromEntries([...QUALITIES, 'you'].map(q => [q, color(q)]));
 const POINTS = { great: 10, diamond: 5, fur: 5, good: 1 };
-const FEW = 5, NEXT_BEST = 10;                              // fewer wanted animals than FEW: the next best are listed too
+const FEW = 5, NEXT_BEST = 10;                              // fewer wanted animals than FEW: the next best can be shown too
 const TILE = 32, GRID = 256;
 const TABS = ['spots', 'areas', 'animals', 'herds'];
 const DIRECTIONS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
 
 let data = null, image = null, tab = 'spots', wholeDay = true;
 let selected = null, openArea = null, openSpot = null;      // openSpot is a key, see spotKey
-let entries = [], next = [], areas = [], spots = [], finders = {}, hits = [];
+let entries = [], next = [], spare = 0, showNext = false;   // spare = how many next best animals there are to show
+let areas = [], spots = [], finders = {}, hits = [];
 const view = { x: 0, z: 0, scale: 0.1 };                    // the centre in metres, and pixels per metre
 const canvas = $('canvas'), g = canvas.getContext('2d');
 
@@ -95,13 +96,13 @@ function compute() {
     const best = new Set(rest.sort((a, b) => b.pct - a.pct).slice(0, NEXT_BEST));
     return { entries, next: collect(a => best.has(a)).map(e => ({ ...e, value: e.animals.length, next: true })) };
   };
-  ({ entries, next } = choose(filter()));
+  const chosen = choose(filter());
+  entries = chosen.entries; spare = animalCount(chosen.next); next = showNext ? chosen.next : [];
   // Any animal: first the same places as with the 80% choice, so that crowds do not hide the best animals.
   const isAny = filter() === '0', good = isAny ? choose('80') : { entries, next };
   const all = herds.flatMap(({ herd }) => herd.animals);
   for (const o of $('filter').options) o.textContent = `${o.dataset.text} (${all.filter(a => passes(a, o.value)).length.toLocaleString('en-GB')})`;
-  areas = findAreas([...good.entries, ...good.next]);
-  if (isAny) areas = extendAreas(areas, entries);
+  areas = isAny ? extendAreas(findAreas(good.entries), entries) : findAreas([...entries, ...next]);
   finders = { good: spotFinder(good.entries, data.zones), next: spotFinder(good.next, data.zones), all: isAny ? spotFinder(entries, data.zones) : null };
   computeSpots();
 }
@@ -142,11 +143,13 @@ function summary(group) {
 
 const NOTHING = 'No such animals here. Try another choice or another species.';
 
-/** Tells why the next best animals are listed. */
-function nextHeading() {
-  if (!next.length) return null;
+/** How many animals of the choice there are, and the button that shows the next best ones after them. */
+function nextPart(...items) {
+  if (!spare) return [];
   const n = animalCount(entries), who = chosenSpecies()?.name, kind = filter() === 'diamond' ? count(n, 'diamond', 'diamonds') : `${count(n, 'animal', 'animals')} of ${filter()}% or better`;
-  return el('p', { class: 'next' }, `${who ? `${who}: ` : ''}${n ? 'only ' : ''}${n ? kind : kind.replace(/^0/, 'no')} here now. The next best:`.replace(/^[a-z]/, c => c.toUpperCase()));
+  const text = `${who ? `${who}: ` : ''}${n ? 'only ' : ''}${n ? kind : kind.replace(/^0/, 'no')} here now.${showNext ? ' The next best:' : ''}`;
+  return [el('p', { class: 'next' }, text.replace(/^[a-z]/, c => c.toUpperCase())),
+    el('button', { class: 'more', type: 'button', 'aria-expanded': showNext, on: toggleNext }, showNext ? 'Hide the next best' : `Show the next best (${spare})`), ...items];
 }
 
 function animalRow({ species, herd }, a) {
@@ -172,12 +175,14 @@ function spotItems() {
   const choice = (text, day) => el('button', { type: 'button', 'aria-pressed': wholeDay === day, on: () => { wholeDay = day; computeSpots(); update(); } }, text);
   const items = [el('div', { class: 'choice' }, choice('Best of the whole day', true), choice(`At ${clockText(hour())}`, false))];
   const all = [...entries, ...next], lost = all.length && !all.some(e => e.home);
-  items.push(el('p', {}, lost ? 'The game does not tell where these animals live.'
+  if (lost || spots.length || !spare) items.push(el('p', {}, lost ? 'The game does not tell where these animals live.'
     : !spots.length ? NOTHING
       : `Each spot has its animals within ${SPOT_RADIUS} m. They start walking there when the hours begin, so allow them a moment.`));
+  const heading = { best: 'The best animals:', more: 'The most other animals:' };
   spots.forEach((s, i) => {
     const key = spotKey(s), open = openSpot === key;
-    if (s.part && s.part !== spots[i - 1]?.part) items.push(s.part === 'next' ? nextHeading() : el('p', { class: 'next' }, s.part === 'best' ? 'The best animals:' : 'The most other animals:'));
+    if (s.part === 'next' && spots[i - 1]?.part !== 'next') items.push(...nextPart());
+    if (heading[s.part] && s.part !== spots[i - 1]?.part) items.push(el('p', { class: 'next' }, heading[s.part]));
     items.push(el('div', { class: 'place' },
       el('button', { class: `item ${open ? 'selected' : ''}`, 'aria-expanded': open, on: () => toggleSpot(key) },
         el('span', { class: 'top' },
@@ -187,13 +192,15 @@ function spotItems() {
         dayStrip(s.day)),
       ...(open ? s.group.flatMap(e => e.animals.map(a => animalRow(e, a))) : [])));
   });
+  if (!spots.some(s => s.part === 'next')) items.push(...nextPart());
   return items;
 }
 
 function areaItems() {
-  const items = [el('p', {}, areas.length
+  const items = areas.length || !spare ? [] : nextPart();
+  if (areas.length || !spare) items.push(el('p', {}, areas.length
     ? `Best first. A Great One is worth 10 points, a diamond or a rare fur 5 and any other animal 1.${next.length ? ' The next best animals are included.' : ''}${filter() === '0' ? ' The areas of the best animals come first, and then the ones with the most animals.' : ''}`
-    : NOTHING)];
+    : NOTHING));
   areas.forEach((a, i) => {
     const open = openArea === i;
     items.push(el('div', { class: 'place' },
@@ -202,6 +209,7 @@ function areaItems() {
         el('small', {}, summary(a.group)), ...speciesLine(a.group)),
       ...(open ? a.group.flatMap(e => e.animals.map(x => animalRow(e, x))) : [])));
   });
+  if (areas.length) items.push(...nextPart());
   return items;
 }
 
@@ -211,9 +219,9 @@ function animalItems() {
     .sort((p, q) => (q.a.medal === 'great one') - (p.a.medal === 'great one') || q.a.pct - p.a.pct || q.a.kg - p.a.kg);
   const rows = sorted(entries), species = chosenSpecies(), toRow = r => animalRow(r.e, r.a);
   const scale = species ? `A diamond needs a score of ${number(species.diamondScore, 2)}.` : 'The percentage is the place on the species\' own medal scale.';
-  const text = !rows.length && !next.length ? NOTHING
+  const text = !rows.length && !spare ? NOTHING
     : `${count(rows.length, 'animal', 'animals')}${rows.length > LIMIT ? `, the best ${LIMIT} shown` : ''}. ${scale}`;
-  return [el('p', {}, text), ...rows.slice(0, LIMIT).map(toRow), ...(next.length ? [nextHeading(), ...sorted(next).map(toRow)] : [])];
+  return [el('p', {}, text), ...rows.slice(0, LIMIT).map(toRow), ...nextPart(...sorted(next).map(toRow))];
 }
 
 function herdItems() {
@@ -481,7 +489,7 @@ async function load(id, keep = false) {
     if (Number($('reserve').value) !== id) return;        // another reserve was chosen meanwhile
     const old = keep && selected ? { key: selected.species.key, route: selected.herd.zones.join() } : null, species = $('species').value;
     data = fresh; image = freshImage; selected = null;
-    if (!keep) { openArea = null; openSpot = null; }
+    if (!keep) { openArea = null; openSpot = null; showNext = false; }
     $('species').replaceChildren(el('option', { value: '' }, 'All species'), ...data.species.map(s => el('option', { value: s.key }, s.name)));
     if (data.species.some(s => s.key === species)) $('species').value = species;
     if (old) {
@@ -499,8 +507,12 @@ async function load(id, keep = false) {
 
 // --- events ---------------------------------------------------------------
 
+function toggleNext() {
+  showNext = !showNext; openArea = null; openSpot = null;
+  compute(); update();
+}
 function filterChanged() {
-  openArea = null; openSpot = null;
+  openArea = null; openSpot = null; showNext = false;
   if (!data) return;
   compute();
   const isVisible = p => { const [x, y] = toScreen(p); return x > 0 && y > 0 && x < canvas.clientWidth && y < canvas.clientHeight; };

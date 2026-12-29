@@ -25,6 +25,7 @@ nav button[aria-selected=true] { color: var(--text); border-bottom-color: var(--
 #list { overflow-y: auto; flex: 1; padding: 8px; }
 #list > p { color: var(--dim); padding: 4px 8px; margin: 0; }
 #list > .next { color: var(--text); font-weight: 600; padding-top: 12px; }
+#list > .more { margin: 4px 8px 10px; }
 #list > .note { color: var(--good); }
 .item { display: block; width: 100%; text-align: left; background: none; border: 1px solid transparent; border-radius: 6px; padding: 7px 8px; }
 .item:hover { background: #262e32; }
