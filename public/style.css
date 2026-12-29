@@ -1,6 +1,7 @@
 :root {
   --base: #14181a; --panel: #1c2225; --border: #323b40; --text: #e8ecea; --dim: #9fabab;
   --accent: #e8a33d; --diamond: #6fd3ff; --great: #ff6fd0; --fur: #8f6bff; --good: #f2d25c; --you: #ff4b4b; --outpost: #f4f1e6; --border-line: #ff8f7a;
+  --male: #5aa2ff; --female: #ff6b6b;
   --eat: #a8e632; --drink: #3fa9ff; --rest: #d9661a;   /* also told apart by colour-blind eyes */
   color-scheme: dark; font: 14px/1.45 "Segoe UI", system-ui, sans-serif;
 }
@@ -44,6 +45,10 @@ nav button[aria-selected=true] { color: var(--text); border-bottom-color: var(--
 .mark.great { background: var(--great); border-radius: 0; clip-path: polygon(50% 0, 63% 36%, 100% 38%, 71% 60%, 81% 100%, 50% 77%, 19% 100%, 29% 60%, 0 38%, 37% 36%); width: 13px; height: 13px; margin-right: 5px; }
 .mark.fur { background: var(--fur); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); width: 12px; margin-right: 5px; }
 .mark.plain { background: #56646b; transform: scale(.6); }
+.sex { display: inline-block; width: 12px; height: 12px; margin-right: 5px; vertical-align: -1px; }
+b + .sex { margin: 0 0 0 7px; }
+.sex.male { background: var(--male); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-width='1.8'%3E%3Cpath d='M7.2 4.8L10.9 1.1M6.9 1h4.1v4.1'/%3E%3Ccircle cx='4.6' cy='7.4' r='3.5'/%3E%3C/svg%3E"); }
+.sex.female { background: var(--female); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-width='1.8'%3E%3Cpath d='M6 7.4V12M3.7 9.8h4.6'/%3E%3Ccircle cx='6' cy='4.2' r='3.2'/%3E%3C/svg%3E"); }
 /* Where to go: the choice of time, and the 24-hour strip of each spot */
 .choice { display: flex; gap: 6px; padding: 4px 8px 6px; }
 .choice button { padding: 4px 10px; color: var(--dim); }

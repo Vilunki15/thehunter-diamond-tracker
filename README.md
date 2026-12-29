@@ -44,6 +44,8 @@ A Great One is worth 10 points, a diamond or a rare fur 5 and any other listed a
 
 The level is the same 1–10 that the game shows, from *trivial* to *fabled*. It comes from the weight, the score and the species: the highest level is 3, 5 or 9 depending on the species, and a Great One is always 10.
 
+The blue ♂ is a male and the red ♀ a female.
+
 A rare fur is one that fewer than one animal in a hundred has. The odds are shown after its name, for example *Albino (1 in 2,000)*.
 
 The map updates by itself when the game saves.

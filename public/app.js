@@ -80,6 +80,9 @@ function describe(a) {
 }
 const percent = a => `${Math.floor(a.pct)}%`;                // rounded down: 89.6 is not yet a diamond
 const furText = a => (a.fur ? `${a.fur} (1 in ${a.odds.toLocaleString('en-GB')})` : null);
+const sexSign = a => (a.male ? '\u2642\uFE0E' : '\u2640\uFE0E');      // ♂ ♀, the last part keeps them from turning into emoji
+const sexIcon = a => { const name = a.male ? 'male' : 'female'; return el('span', { class: `sex ${name}`, role: 'img', 'aria-label': name, title: name }); };
+const signed = a => `${sexSign(a)} ${describe(a)}`;           // for the map's hints, which are plain text
 const levelText = a => (a.level ? `level ${a.level}` : null);
 const mark = a => el('span', { class: `mark ${quality(a) !== 'good' ? quality(a) : a.pct && isWanted(a) ? '' : 'plain'}` });
 const needsText = needs => { const t = needs.map(n => needName(n).toLowerCase()).join(', '); return t[0].toUpperCase() + t.slice(1); };
@@ -130,13 +133,20 @@ function speciesList(group) {
   return texts.length > 6 ? `${texts.slice(0, 5).join(', ')} and ${texts.length - 5} more species` : texts.join(', ');
 }
 const speciesLine = group => ($('species').value ? [] : [el('br'), el('small', {}, speciesList(group))]);
+/** The animal that the summary describes, when it is about one animal. */
+function described(group) {
+  const all = group.flatMap(e => e.animals);
+  return all.length === 1 || group.every(e => e.next) ? all.reduce((a, b) => (b.pct > a.pct ? b : a)) : null;
+}
+const summaryLine = group => { const one = described(group); return el('small', {}, one ? sexIcon(one) : null, summary(group)); };
+const summaryHint = group => { const one = described(group); return (one ? `${sexSign(one)} ` : '') + summary(group); };
 function summary(group) {
   const all = group.flatMap(e => e.animals), n = q => all.filter(a => quality(a) === q).length;
   const list = items => items.filter(([k]) => k).map(([k, one, many]) => count(k, one, many)).join(', ');
   const best = [[n('great'), 'Great One', 'Great Ones'], [n('diamond'), 'diamond', 'diamonds'], [n('fur'), 'rare fur', 'rare furs']];
   const herds = count(group.length, 'herd', 'herds');
-  if (all.length === 1) return describe(all[0]);
-  if (group.every(e => e.next)) return `${describe(all.reduce((a, b) => (b.pct > a.pct ? b : a)))}${all.length > 1 ? ` and ${count(all.length - 1, 'other', 'others')}` : ''}`;
+  const one = described(group);
+  if (one) return describe(one) + (all.length > 1 ? ` and ${count(all.length - 1, 'other', 'others')}` : '');
   if (filter() !== '0') return `${list([...best, [n('good'), 'good one', 'good ones']])} in ${herds}`;
   const top = all.reduce((a, b) => (b.pct > a.pct ? b : a)), medals = list(best);
   return [`${count(all.length, 'animal', 'animals')} in ${herds}`, medals, !n('diamond') && !n('great') && top.pct ? `best ${percent(top)}` : ''].filter(Boolean).join(', ');
@@ -158,7 +168,7 @@ function nextPart(...items) {
 function animalRow({ species, herd }, a) {
   const zone = zoneNow(species, herd);
   return el('button', { class: `item animal ${selected?.herd === herd ? 'selected' : ''}`, on: () => select(species, herd) },
-    el('span', { class: 'top' }, el('span', {}, mark(a), el('b', {}, species.name), a.male ? '' : ' (female)'), el('small', {}, distance(zone))),
+    el('span', { class: 'top' }, el('span', {}, mark(a), el('b', {}, species.name), sexIcon(a)), el('small', {}, distance(zone))),
     el('small', {}, describe(a) + (zone ? '' : ' · place not known')));
 }
 
@@ -191,7 +201,7 @@ function spotItems() {
         el('span', { class: 'top' },
           el('b', {}, el('span', { class: 'number' }, String(i + 1)), range(s.start, s.end), ' ', ...s.needs.map(dot), needsText(s.needs)),
           el('small', {}, distance(s))),
-        el('small', {}, summary(s.group)), ...speciesLine(s.group),
+        summaryLine(s.group), ...speciesLine(s.group),
         dayStrip(s.day)),
       ...(open ? s.group.flatMap(e => e.animals.map(a => animalRow(e, a))) : [])));
   });
@@ -209,7 +219,7 @@ function areaItems() {
     items.push(el('div', { class: 'place' },
       el('button', { class: `item ${open ? 'selected' : ''}`, 'aria-expanded': open, on: () => toggleArea(i) },
         el('span', { class: 'top' }, el('b', {}, el('span', { class: 'number' }, String(i + 1)), region(a)), el('small', {}, distance(a))),
-        el('small', {}, summary(a.group)), ...speciesLine(a.group)),
+        summaryLine(a.group), ...speciesLine(a.group)),
       ...(open ? a.group.flatMap(e => e.animals.map(x => animalRow(e, x))) : [])));
   });
   if (areas.length) items.push(...nextPart());
@@ -234,10 +244,10 @@ function herdItems() {
   const herds = [...species.herds].sort((a, b) => b.animals[0].pct - a.animals[0].pct || b.animals.length - a.animals.length);
   return [el('p', {}, `${count(species.herds.length, 'herd', 'herds')}, of which ${count(loners, 'loner', 'loners')}. Best first.`),
     ...herds.map(herd => {
-      const a = herd.animals[0], furs = herd.animals.filter(x => x.fur && x !== a).map(x => el('small', { class: 'line' }, mark(x), describe(x)));
+      const a = herd.animals[0], furs = herd.animals.filter(x => x.fur && x !== a).map(x => el('small', { class: 'line' }, mark(x), sexIcon(x), describe(x)));
       return el('button', { class: `item ${selected?.herd === herd ? 'selected' : ''}`, on: () => select(species, herd) },
-        el('span', { class: 'top' }, el('span', {}, mark(a), el('b', {}, herdName(herd))), el('small', {}, distance(zoneNow(species, herd)))),
-        el('small', {}, a.pct || a.medal ? `Best: ${describe(a)}` : `Heaviest: ${number(Math.max(...herd.animals.map(x => x.kg)))} kg`), ...furs);
+        el('span', { class: 'top' }, el('span', {}, mark(a), el('b', {}, herdName(herd)), herd.animals.length === 1 ? sexIcon(a) : ''), el('small', {}, distance(zoneNow(species, herd)))),
+        el('small', {}, ...(a.pct || a.medal ? ['Best: ', herd.animals.length > 1 ? sexIcon(a) : null, describe(a)] : [`Heaviest: ${number(Math.max(...herd.animals.map(x => x.kg)))} kg`])), ...furs);
     })];
 }
 
@@ -280,7 +290,7 @@ function drawHerd() {
     el('h2', {}, species.name), el('div', { class: 'dim' }, herdName(herd)), ...notes(species),
     el('h3', {}, 'Places through the day'), el('table', {}, el('tbody', {}, ...rows)),
     el('h3', {}, 'Animals'), el('table', {}, el('tbody', {}, ...herd.animals.map(a => el('tr', {},
-      el('td', {}, mark(a), a.male ? 'male' : 'female', a.atypical ? ' (non-typical)' : '', a.level ? el('span', { class: 'dim' }, `, level ${a.level} (${LEVELS[a.level - 1]})`) : '', a.fur ? el('div', { class: 'dim' }, furText(a)) : null), el('td', { class: 'right' }, `${number(a.kg, 2)} kg`),
+      el('td', {}, mark(a), sexIcon(a), a.level ? `level ${a.level} (${LEVELS[a.level - 1]})` : '', a.atypical ? el('div', { class: 'dim' }, 'non-typical') : null, a.fur ? el('div', { class: 'dim' }, furText(a)) : null), el('td', { class: 'right' }, `${number(a.kg, 2)} kg`),
       el('td', { class: 'right' }, a.score ? number(a.score) : ''), el('td', { class: 'right' }, a.medal === 'great one' ? 'GO' : a.pct ? percent(a) : ''))))));
 }
 
@@ -382,12 +392,12 @@ function places() {
   if (tab === 'spots') return spots.map((s, i) => ({
     ...s, radius: SPOT_RADIUS, color: needColor(s.needs[0]), strength: 0.22, open: openSpot === spotKey(s), hit: { spot: spotKey(s) },
     label: wholeDay ? range(s.start, s.end) : null,
-    text: `Spot ${i + 1}: ${needsText(s.needs)} ${range(s.start, s.end)}\n${summary(s.group)}\n${speciesList(s.group)}`,
+    text: `Spot ${i + 1}: ${needsText(s.needs)} ${range(s.start, s.end)}\n${summaryHint(s.group)}\n${speciesList(s.group)}`,
   }));
   const top = Math.max(...areas.map(a => a.value));
   return areas.map((a, i) => ({
     ...a, radius: AREA_RADIUS + 250, color: '#e8a33d', strength: 0.10 + 0.22 * a.value / top, open: openArea === i, hit: { area: i },
-    text: `Area ${i + 1}: ${summary(a.group)}\n${speciesList(a.group)}`,
+    text: `Area ${i + 1}: ${summaryHint(a.group)}\n${speciesList(a.group)}`,
   }));
 }
 function drawCircle(p) {
@@ -431,7 +441,7 @@ function draw() {
   if ($('l-markers').checked) for (const e of [...entries, ...next].sort((a, b) => a.value - b.value)) {
     const zone = zoneNow(e.species, e.herd), i = slotNow(e.species);
     if (!zone || selected?.herd === e.herd) continue;
-    const [x, y] = toScreen(zone), best = e.animals.slice(0, 8).map(describe), more = e.animals.length - best.length;
+    const [x, y] = toScreen(zone), best = e.animals.slice(0, 8).map(signed), more = e.animals.length - best.length;
     g.globalAlpha = selected ? 0.45 : 1; shape(x, y, bestQuality(e.animals), 5.5); g.globalAlpha = 1;
     hits.push({ x, y, r: 10, entry: e, text: [`${e.species.name}, ${herdName(e.herd).toLowerCase()}`, ...best, ...(more ? [`and ${more} more`] : []), `${needName(e.species.schedule[i].need)} ${slotRange(e.species, i)}`].join('\n') });
   }
