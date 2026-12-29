@@ -5,7 +5,7 @@ const $ = id => document.getElementById(id);
 const css = getComputedStyle(document.documentElement), color = name => css.getPropertyValue(`--${name}`).trim();
 const NEED = { eat: ['Feeding', color('eat')], drink: ['Drinking', color('drink')], rest: ['Resting', color('rest')] };
 const QUALITIES = ['great', 'diamond', 'fur', 'good'];       // the best first
-const COLOR = Object.fromEntries([...QUALITIES, 'you', 'outpost'].map(q => [q, color(q)]));
+const COLOR = { ...Object.fromEntries([...QUALITIES, 'you', 'outpost'].map(q => [q, color(q)])), border: color('border-line') };
 const POINTS = { great: 10, diamond: 5, fur: 5, good: 1 };
 const FEW = 5, NEXT_BEST = 10;                              // fewer wanted animals than FEW: the next best can be shown too
 const TILE = 32, GRID = 256;
@@ -323,13 +323,17 @@ function update() { drawList(); drawHerd(); draw(); }
 const toScreen = p => [(p.x - view.x) * view.scale + canvas.clientWidth / 2, (p.z - view.z) * view.scale + canvas.clientHeight / 2];
 const toWorld = (px, py) => ({ x: (px - canvas.clientWidth / 2) / view.scale + view.x, z: (py - canvas.clientHeight / 2) / view.scale + view.z });
 
-function fit(points, part = 1, max = 1) {
+/** Moves the view to the points. `below` is the height in pixels that something covers at the bottom. */
+function fit(points, part = 1, max = 1, below = 0) {
   const xs = points.map(p => p.x), zs = points.map(p => p.z);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
-  view.x = (x0 + x1) / 2; view.z = (z0 + z1) / 2;
-  view.scale = Math.min(max, part * Math.min(canvas.clientWidth / Math.max(x1 - x0, 1), canvas.clientHeight / Math.max(z1 - z0, 1)));
+  view.scale = Math.min(max, part * Math.min(canvas.clientWidth / Math.max(x1 - x0, 1), (canvas.clientHeight - below) / Math.max(z1 - z0, 1)));
+  view.x = (x0 + x1) / 2; view.z = (z0 + z1) / 2 + below / 2 / view.scale;
 }
-function fitMap() { const b = data.area; fit([{ x: b.x0, z: b.z0 }, { x: b.x1, z: b.z1 }]); }
+function fitMap() {
+  const b = data.area;
+  fit([{ x: b.x0, z: b.z0 }, { x: b.x1, z: b.z1 }, ...(data.border ?? [])], 0.98, 1, document.querySelector('.legend').offsetHeight + 12);
+}
 
 function fillZone(zone, fill, edge) {
   const s = TILE * view.scale, own = new Set(zone.tiles), lines = new Path2D();
@@ -411,6 +415,7 @@ function draw() {
     const b = data.image, [x, y] = toScreen({ x: b.x0, z: b.z0 });
     g.globalAlpha = 0.72; g.drawImage(image, x, y, (b.x1 - b.x0) * view.scale, (b.z1 - b.z0) * view.scale); g.globalAlpha = 1;
   }
+  if ($('l-border').checked && data.border) drawBorder(w, h);
   if ($('l-found').checked) drawFound();
   const shown = $('l-places').checked && !selected ? places() : [];
   shown.forEach(drawCircle);
@@ -433,6 +438,23 @@ function draw() {
   if (data.player) {
     const [x, y] = toScreen({ x: data.player[0], z: data.player[1] });
     shape(x, y, 'you', 6); hits.push({ x, y, r: 9, text: 'You (the last saved position)' });
+  }
+}
+/** The border line, with everything outside it darker. */
+function drawBorder(w, h) {
+  const line = new Path2D(), outside = new Path2D();
+  for (const p of data.border) line.lineTo(...toScreen(p));
+  line.closePath();
+  outside.addPath(line); outside.rect(0, 0, w, h);
+  g.fillStyle = '#0b0e0f99'; g.fill(outside, 'evenodd');
+  g.lineJoin = 'round';
+  g.strokeStyle = EDGE; g.lineWidth = 5; g.stroke(line);
+  g.strokeStyle = COLOR.border; g.lineWidth = 2; g.stroke(line);
+  for (const p of data.holes) {
+    const [x, y] = toScreen(p), cross = new Path2D(`M${x - 5} ${y - 5}l10 10m0 -10l-10 10`);
+    g.strokeStyle = EDGE; g.lineWidth = 6; g.stroke(cross);
+    g.strokeStyle = COLOR.border; g.lineWidth = 2.5; g.stroke(cross);
+    hits.push({ x, y, r: 10, text: p.text });
   }
 }
 function drawOutposts() {
@@ -529,12 +551,29 @@ $('filter').addEventListener('change', filterChanged);
 $('hour').addEventListener('input', () => { setHour(hour()); hourChanged(); });
 $('game-clock').addEventListener('click', () => { useGameClock(); hourChanged(); });
 $('whole-map').addEventListener('click', () => { if (data) { selected = null; openArea = null; openSpot = null; fitMap(); update(); } });
-for (const id of ['l-places', 'l-markers', 'l-outposts', 'l-found']) $(id).addEventListener('change', draw);
+for (const id of ['l-places', 'l-markers', 'l-outposts', 'l-border', 'l-found']) $(id).addEventListener('change', draw);
 for (const name of TABS) $(`t-${name}`).addEventListener('click', () => {
   tab = name;
   for (const t of TABS) $(`t-${t}`).setAttribute('aria-selected', t === name);
   $('list').scrollTop = 0;
   if (data) { drawList(); draw(); }
+});
+
+const guide = $('guide');
+$('open-guide').addEventListener('click', async () => {
+  const page = guide.querySelector('.guide');
+  guide.showModal();
+  if (page.childElementCount) return;
+  try {
+    const res = await fetch('/guide.html');
+    if (!res.ok) throw new Error();
+    page.innerHTML = await res.text();
+  } catch { page.textContent = 'The guide could not be opened. Close the black window and start Diamond Tracker again.'; }
+});
+guide.addEventListener('click', e => {
+  const link = e.target.closest('nav a');
+  if (link) { e.preventDefault(); guide.querySelector(link.hash).scrollIntoView(); }
+  else if (e.target === guide || e.target.closest('.close')) guide.close();   // the dialog itself is hit only outside its content
 });
 
 let drag = null;
@@ -575,7 +614,7 @@ canvas.addEventListener('wheel', e => {
   view.x += before.x - after.x; view.z += before.z - after.z;
   draw();
 }, { passive: false });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && selected) select(null); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && selected && !guide.open) select(null); });
 new ResizeObserver(draw).observe(canvas);
 
 // The save changes during play: check every five seconds and read it again when needed.

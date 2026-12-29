@@ -1,0 +1,265 @@
+<nav aria-label="Contents">
+  <a href="#g-start">Quick tips</a>
+  <a href="#g-notice">How animals notice you</a>
+  <a href="#g-big">Big animals</a>
+  <a href="#g-diamonds">Diamonds and new animals</a>
+  <a href="#g-pressure">Hunting pressure</a>
+  <a href="#g-herds">Herds and their day</a>
+  <a href="#g-travel">Fast travel and sleep</a>
+  <a href="#g-bullets">Bullets and arrows</a>
+  <a href="#g-multiplayer">Multiplayer</a>
+  <a href="#g-border">The border</a>
+  <a href="#g-beyond">Beyond the border</a>
+  <a href="#g-made">How the game is made</a>
+  <a href="#g-sure">How sure is this?</a>
+</nav>
+<article>
+  <h1>Field guide</h1>
+  <p class="dim">Things found in the game's own files and code, December 2026. Updates can change the numbers.</p>
+
+  <section id="g-start">
+    <h2>Quick tips</h2>
+    <ul>
+      <li><b>Approach</b> against the wind, crouched and in the shade. Crawl the last 100 metres.</li>
+      <li><b>Take three animals at most</b> from the same place, then move on. The fourth one empties it.</li>
+      <li><b>Lost a good animal?</b> Come back to the same place at the same time of day.</li>
+      <li><b>Shoot a big one before it is alert.</b> After that it stops for only a few seconds at a time.</li>
+      <li><b>Fast travel</b> to an outpost more than 200 metres from the spot, and walk the rest.</li>
+      <li><b>Collect your kills before you sleep.</b> Sleeping removes the bodies too.</li>
+    </ul>
+  </section>
+
+  <section id="g-notice">
+    <h2>How animals notice you</h2>
+    <p>Each animal has a threat meter. Sight, hearing and smell fill it every second, and it drops by 0.1 a second when nothing does.</p>
+    <table>
+      <thead><tr><th>State</th><th>Meter</th><th>What it does</th></tr></thead>
+      <tbody>
+        <tr><td>Calm</td><td>below 0.2</td><td>eats, drinks, rests, walks</td></tr>
+        <tr><td>Attentive</td><td>0.2</td><td>noticed something, but carries on</td></tr>
+        <tr><td>Alert</td><td>0.5</td><td>turns to you, may warn the others, moves away</td></tr>
+        <tr><td>Alarmed</td><td>1.3</td><td>moves away faster and farther</td></tr>
+        <tr><td>Defensive</td><td>1.7</td><td>flees, or attacks if the species does</td></tr>
+        <tr><td>Nervous</td><td>after fleeing</td><td>lasts about 10–15 minutes, with ducks 2–3</td></tr>
+      </tbody>
+    </table>
+    <h3>From how far it sees and hears you</h3>
+    <p>You are moving in the open by day, and a middle-sized animal is looking your way.</p>
+    <table>
+      <thead><tr><th>Species</th><th>Standing</th><th>Crouched</th><th>Prone</th></tr></thead>
+      <tbody>
+        <tr><td>Roe deer</td><td>144 m</td><td>92 m</td><td>48 m</td></tr>
+        <tr><td>Moose, wild boar</td><td>149 m</td><td>97 m</td><td>55 m</td></tr>
+        <tr><td>Red deer</td><td>162 m</td><td>110 m</td><td>67 m</td></tr>
+        <tr><td>Gray wolf</td><td>171 m</td><td>119 m</td><td>75 m</td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li><b>From behind</b> it cannot see you at all. A moose still hears you walk from 96 m, or 46 m if you crouch. It does not hear you crawl.</li>
+      <li><b>Harder to see:</b> night (×0.75), shade (down to ×0.5), plants, and most blinds (×0.2–0.4).</li>
+      <li><b>Smell</b> only travels downwind: 150 m in a light wind and 300 m in a strong one, if you stand. Waterfowl smell nothing.</li>
+      <li><b>Noise:</b> leaves ×1.3, loose stones and twigs ×1.2, pushing through bushes ×1.2–2. A strong wind hides crouched steps on bare ground.</li>
+      <li><b>The herd:</b> a scare spreads to others of the same species within 32 m. Hares keep it to themselves.</li>
+      <li><b>The keenest:</b> eyes of wolves, foxes and cats, ears of wolves and big cats, noses of bears and tapirs. Hares see the worst.</li>
+    </ul>
+    <h3>How far a shot scares</h3>
+    <table>
+      <thead><tr><th>Weapon</th><th>Alert</th><th>Alarmed</th><th>Flees</th></tr></thead>
+      <tbody>
+        <tr><td>Rifle, shotgun</td><td>272 m</td><td>227 m</td><td>204 m</td></tr>
+        <tr><td>.22</td><td>168 m</td><td>118 m</td><td>92 m</td></tr>
+        <tr><td>Crossbow</td><td>152 m</td><td>76 m</td><td>38 m</td></tr>
+        <tr><td>Compound bow</td><td>78 m</td><td>42 m</td><td>24 m</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="g-big">
+    <h2>Big animals really are more careful</h2>
+    <p>The game sorts the animals of a species into small, middle and big by their score. A big male has a score in the top third of the scale. Diamonds always belong here.</p>
+    <table>
+      <thead><tr><th>Male</th><th>Small</th><th>Middle</th><th>Big</th></tr></thead>
+      <tbody>
+        <tr><td>When alert, stops for</td><td>5–10 s</td><td>3–6 s</td><td>2–4 s</td></tr>
+        <tr><td>When nervous, starts to move faster</td><td>10%</td><td>40%</td><td>65%</td></tr>
+        <tr><td>Answers a caller</td><td>100%</td><td>80%</td><td>50%</td></tr>
+        <tr><td>Answers a caller, roe deer</td><td>60%</td><td>35%</td><td>10%</td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li>Senses grow with size too: the biggest notice you almost twice as strongly as the smallest.</li>
+      <li>A big buck that does not answer the caller can still be near.</li>
+      <li>There is no sign in the code that they hide behind others.</li>
+    </ul>
+  </section>
+
+  <section id="g-diamonds">
+    <h2>Diamonds and new animals</h2>
+    <p>The game draws a <b>weight</b> first. The weight gives the <b>score</b>, with a small random change. The score picks the <b>antlers</b>, and they decide the medal. Without antlers or horns the score decides it. A diamond starts at 90% of the scale.</p>
+    <p>For most species about <b>one male in 255</b> is a diamond. The scale covers both sexes, so some species are easier than others:</p>
+    <table>
+      <thead><tr><th>Species</th><th>Diamonds of males</th></tr></thead>
+      <tbody>
+        <tr><td>Western capercaillie</td><td>4.8%</td></tr>
+        <tr><td>Blue wildebeest</td><td>2.3%</td></tr>
+        <tr><td>Roe deer, blacktail deer, wild boar, feral pig</td><td>0.39%</td></tr>
+        <tr><td>Gemsbok</td><td>0.09%</td></tr>
+      </tbody>
+    </table>
+    <h3>What comes after a kill</h3>
+    <ul>
+      <li>The number of animals stays the same. The new one has the <b>same sex</b>, but a new weight, score and fur, and often another herd.</li>
+      <li>The game leans against the average. If the living males are heavier than normal, the new ones are drawn lighter, and the other way round.</li>
+      <li>So <b>shooting big ones brings more new big ones</b>. How the animal dies makes no difference.</li>
+    </ul>
+    <table>
+      <thead><tr><th>300 kills of one species, simulated</th><th>New big ones</th></tr></thead>
+      <tbody>
+        <tr><td>Always the smallest</td><td>0.6</td></tr>
+        <tr><td>Any male</td><td>1.3</td></tr>
+        <tr><td>Any male heavier than average</td><td>4.8</td></tr>
+        <tr><td>Always the biggest</td><td>6.1</td></tr>
+      </tbody>
+    </table>
+    <h3>Great Ones</h3>
+    <p>A new animal can become one if its score lands in the top 10%, a 5% chance hits, and the herd and the reserve have room for one. That is roughly one in 5,000 kills in an average population, and about one in 1,000 if you always take the biggest. No counter of your kills was found.</p>
+  </section>
+
+  <section id="g-pressure">
+    <h2>Hunting pressure</h2>
+    <p>The map is divided into squares of about 32 metres, each with a pressure from 0 to 255. Above <b>150</b> the feeding, drinking or resting place is lost, and the herd looks for a new one, usually within 500 metres.</p>
+    <table>
+      <thead><tr><th>Kill</th><th>Within 128 m</th><th>Whole map</th><th>The place is lost at</th></tr></thead>
+      <tbody>
+        <tr><td>Mammal</td><td>+50</td><td>−5</td><td>4th kill</td></tr>
+        <tr><td>Bird</td><td>+25</td><td>−3</td><td>7th kill</td></tr>
+        <tr><td>Mammal, with a bow or from a hunting structure</td><td>+13</td><td>−5</td><td>19th kill</td></tr>
+        <tr><td>Mammal, with a bow from a hunting structure</td><td>+3</td><td>−5</td><td>never</td></tr>
+      </tbody>
+    </table>
+    <p>Pressure falls when you hunt elsewhere: after four kills, eight more in other places free the area again. It does not change how big the new animals are.</p>
+  </section>
+
+  <section id="g-herds">
+    <h2>Herds and their day</h2>
+    <ul>
+      <li>Every herd has its own list of places, and it visits them at the same hours each day. In a comparison of four saves from one evening, no herd out of about 1,000 changed its home.</li>
+      <li>A home is usually 1.1–1.4 km wide, and a day's round about 4 km. Hares have smaller ones.</li>
+      <li>Herds share places. On Hirschfelden 44% of the places of roe deer have more than one herd.</li>
+      <li>Only herds <b>closer than about 900 m</b> to you exist as real animals. Beyond about 1 km there is only a note of the herd, so nobody can see an animal farther than that.</li>
+    </ul>
+  </section>
+
+  <section id="g-travel">
+    <h2>Fast travel and sleep</h2>
+    <table>
+      <thead><tr><th></th><th>Fast travel</th><th>Sleep</th></tr></thead>
+      <tbody>
+        <tr><td>Animals near you</td><td>removed when you are about 1 km away</td><td>all removed at once</td></tr>
+        <tr><td>New ones</td><td>made where the herds should be at that hour</td><td>the same, at the hour you wake up</td></tr>
+        <tr><td>Scare</td><td>190 m around an outpost</td><td>250 m around a tent, none at an outpost</td></tr>
+        <tr><td>Your diamonds</td><td>stay as they are</td><td>stay as they are</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="g-bullets">
+    <h2>Bullets and arrows</h2>
+    <p>With an aimed rifle there is <b>no randomness at all</b>: the same aim gives the same hit. Speed, gravity, drag and wind are all counted. A miss comes from sway, distance or a moving animal. The .50 muzzleloader is an exception and scatters a little.</p>
+    <table>
+      <thead><tr><th>Without zeroing</th><th>Drop</th><th>Drift in a 5 m/s side wind</th></tr></thead>
+      <tbody>
+        <tr><td>.30-06, 100 m</td><td>11 cm</td><td>0.1 cm</td></tr>
+        <tr><td>.30-06, 300 m</td><td>82 cm</td><td>0.8 cm</td></tr>
+        <tr><td>.22 LR, 200 m</td><td>153 cm</td><td>1.7 cm</td></tr>
+        <tr><td>Compound bow, 50 m</td><td>171 cm</td><td>about 30 cm</td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li>Forget the wind with a rifle, but not with a bow.</li>
+      <li>Shots from the hip and shotgun pellets do scatter: a .30-06 from the hip up to 87 cm at 50 m.</li>
+      <li>A projectile disappears at its longest range: most rifles 1,000 m, big handguns 500 m, most arrows 250 m, pellets 110–200 m.</li>
+    </ul>
+  </section>
+
+  <section id="g-multiplayer">
+    <h2>Multiplayer</h2>
+    <ul>
+      <li>The host's computer runs the game, and the animals are the <b>host's</b>. A diamond that a guest shoots is probably gone from the host too.</li>
+      <li>A guest gets a copy. The guest's own animals wait untouched and come back after the session.</li>
+      <li>If the host leaves, another player becomes the host and the same animals go on.</li>
+      <li>This map always shows your own save, so it does not fit a friend's game.</li>
+    </ul>
+  </section>
+
+  <section id="g-border">
+    <h2>The border</h2>
+    <p>The line on the map is the real one that the game uses. It is drawn by hand, and on some reserves it goes over a kilometre outside the square map area.</p>
+    <ul>
+      <li>It is not a wall. Crossing it starts a countdown of about 20 seconds, and then you are taken back.</li>
+      <li>The game checks only the <b>moment of crossing</b>. If it misses that, for example because of a glitch in loading, nothing stops you, and you can walk on for kilometres.</li>
+      <li>In Yukon Valley a stretch of the railway in the northwest, probably a tunnel, counts as outside although it is inside the line. A cross marks its middle on the map.</li>
+    </ul>
+  </section>
+
+  <section id="g-beyond">
+    <h2>Beyond the border</h2>
+    <p>The reserves are not one big world but seven, each about 33 × 33 km. Reserves of the same world lie side by side:</p>
+    <table>
+      <tbody>
+        <tr><td>1</td><td>Hirschfelden, Layton Lake, Medved-Taiga, Vurhonga Savanna</td></tr>
+        <tr><td>2</td><td>Parque Fernando, Yukon Valley</td></tr>
+        <tr><td>3</td><td>Cuatro Colinas, Silver Ridge Peaks, Te Awaroa</td></tr>
+        <tr><td>4</td><td>Rancho del Arroyo, Mississippi Acres, Tòrr nan Sithean</td></tr>
+        <tr><td>5</td><td>Revontuli Coast, New England Mountains, Emerald Coast, Salzwiesen Park</td></tr>
+        <tr><td>6</td><td>Sundarpatan, Askiy Ridge, Peru</td></tr>
+        <tr><td>7</td><td>Texas</td></tr>
+      </tbody>
+    </table>
+    <p>There are practically no animals out there: their places end at the border, and the paths they need soon after it.</p>
+
+    <h3>The developers' hidden galleries</h3>
+    <p>Far outside some reserves the developers have lined up their towers, cabins and props:</p>
+    <table>
+      <thead><tr><th>Reserve</th><th>Outside the</th><th>What is there</th></tr></thead>
+      <tbody>
+        <tr><td>Askiy Ridge</td><td>northeast corner, 4.7 km</td><td>the lookout towers of many reserves in a row, and cabins from Finland, Mississippi, New Zealand and elsewhere</td></tr>
+        <tr><td>Tòrr nan Sithean</td><td>northeast corner, 4.9 km</td><td>every version of the same stone houses</td></tr>
+        <tr><td>Texas</td><td>northwest corner, 7 km</td><td>lookout towers and a rusty water tower</td></tr>
+        <tr><td>Hirschfelden</td><td>southeast corner, 2.9 km</td><td>castle ruins, a mine tower, bridges and a plane wreck</td></tr>
+      </tbody>
+    </table>
+
+    <h3>Where the reserves meet</h3>
+    <ul>
+      <li><b>Hirschfelden and Layton Lake:</b> a mountain on the Layton side is cut off at the seam. This is the easiest one to walk over: about 9 km, 37° at the steepest.</li>
+      <li><b>Vurhonga Savanna and Layton Lake:</b> a flat strip 700 m wide between walls hundreds of metres high.</li>
+    </ul>
+    <p>You could hardly walk from one reserve to another. The game seems to load only the reserve you chose, so the other side would have no animals or outposts, and perhaps no ground to stand on.</p>
+
+    <h3>Copied mountains</h3>
+    <p>Silver Ridge Peaks has at least two mountains twice behind its border. The copies are turned, so they are hard to notice.</p>
+  </section>
+
+  <section id="g-made">
+    <h2>How the game is made</h2>
+    <p>The game runs on Apex, Avalanche Studios' own engine. Traces of the tools remain in the files:</p>
+    <table>
+      <thead><tr><th>Tool</th><th>Used for</th><th>How it works</th></tr></thead>
+      <tbody>
+        <tr><td>Autodesk Maya</td><td>buildings and props</td><td>An artist shapes a mesh of triangles and wraps pictures around it. The files still name the originals, such as <code>lookout_tower_alaska_01.ma</code>.</td></tr>
+        <tr><td>Havok</td><td>collisions, physics, paths of animals</td><td>Objects have a simpler invisible shape for collisions. The ground has a net of areas where an animal can walk.</td></tr>
+        <tr><td>FMOD</td><td>sound</td><td>The game only says what happened. FMOD picks the recording and sets its volume and direction.</td></tr>
+        <tr><td>Scaleform</td><td>menus and the HUD</td><td>The menus are Flash animations that the game draws on top of the 3D picture.</td></tr>
+        <tr><td>Visual scripting</td><td>doors, triggers</td><td>Boxes joined with lines instead of written code: "when the player enters this area, do that".</td></tr>
+        <tr><td>JustEdit</td><td>probably putting the world together</td><td>The name is in the program. It is likely the studio's own world editor, but no source confirms it.</td></tr>
+      </tbody>
+    </table>
+    <p>The finished files are compiled and packed for speed, not locked. Names are replaced by a number counted from the name, so a file is easy to find only if you know what it is called. This tool reads the same files.</p>
+  </section>
+
+  <section id="g-sure">
+    <h2>How sure is this?</h2>
+    <p>The numbers are from the game's files and code, or counted with its formulas. Hardly anything was tested in the game itself, and the effect of skills and gear was not studied. Where the text says "probably" or "seems", it is a conclusion and not a fact from the files.</p>
+  </section>
+</article>

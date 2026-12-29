@@ -150,7 +150,7 @@ describe('server', () => {
   test('listens to this computer only', () => assert.equal(server.address().address, '127.0.0.1'));
 
   test('allowed and refused requests', async () => {
-    for (const url of ['/', '/app.js', '/places.js', '/style.css']) assert.equal(await status(url), 200, url);
+    for (const url of ['/', '/app.js', '/places.js', '/style.css', '/guide.html']) assert.equal(await status(url), 200, url);
     assert.equal(await status('/', { host: 'evil.example' }), 403);
     assert.equal(await status('/', { host: 'localhost.evil.example' }), 403);
     assert.equal(await status('/../config.json'), 404);

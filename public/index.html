@@ -10,7 +10,10 @@
 <body>
 <aside>
   <header>
-    <select id="reserve" aria-label="Reserve"></select>
+    <div class="title">
+      <select id="reserve" aria-label="Reserve"></select>
+      <button id="open-guide" type="button" aria-haspopup="dialog">Field guide</button>
+    </div>
     <p id="status" role="status"></p>
     <div class="clock">
       <label for="hour">Clock <output id="hour-text"></output></label>
@@ -45,6 +48,7 @@
     <label><input type="checkbox" id="l-places" checked> Best places</label>
     <label><input type="checkbox" id="l-markers" checked> Herds at this time</label>
     <label><input type="checkbox" id="l-outposts" checked> Outposts</label>
+    <label title="The real border. Outside it you have about 20 seconds to come back."><input type="checkbox" id="l-border" checked> Border</label>
     <label><input type="checkbox" id="l-found"> Zones you have found</label>
     <span class="key"><i class="great"></i>Great One</span>
     <span class="key"><i class="diamond"></i>Diamond</span>
@@ -55,6 +59,10 @@
     <span class="key"><i class="you"></i>You</span>
   </div>
 </main>
+<dialog id="guide" aria-label="Field guide">
+  <button class="close" type="button" aria-label="Close">×</button>
+  <div class="guide"></div>
+</dialog>
 <script type="module" src="/app.js"></script>
 </body>
 </html>

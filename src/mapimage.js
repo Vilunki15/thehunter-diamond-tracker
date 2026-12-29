@@ -5,15 +5,16 @@ import { reserve } from './gamedata.js';
 import { archiveDir } from './paths.js';
 
 const SIDE = 8, PIXELS = 512, METRES = 2048;   // the middle zoom level: 8 × 8 tiles, 4 metres per pixel
-const MARGIN = 512;                            // metres of map around the hunting area
+const MARGIN = 512, EDGE = 200;                // metres of map around the hunting area and around the border
 const HEADER = 128;                            // bytes before the pixels of a tile
 
-/** The tiles that cover the hunting area: { left, top, right, bottom } as tile numbers. */
-function tilesOf({ area, map }) {
+/** The tiles that cover the hunting area and the border: { left, top, right, bottom } as tile numbers. */
+function tilesOf({ area, border, map }) {
   const tile = (metres, start) => Math.max(0, Math.min(SIDE - 1, Math.floor((metres - start) / METRES)));
+  const xs = (border ?? []).map(p => p.x), zs = (border ?? []).map(p => p.z);
   return {
-    left: tile(area.x0 - MARGIN, map.x), right: tile(area.x1 + MARGIN - 1, map.x),
-    top: tile(area.z0 - MARGIN, map.z), bottom: tile(area.z1 + MARGIN - 1, map.z),
+    left: tile(Math.min(area.x0 - MARGIN, ...xs.map(x => x - EDGE)), map.x), right: tile(Math.max(area.x1 + MARGIN, ...xs.map(x => x + EDGE)) - 1, map.x),
+    top: tile(Math.min(area.z0 - MARGIN, ...zs.map(z => z - EDGE)), map.z), bottom: tile(Math.max(area.z1 + MARGIN, ...zs.map(z => z + EDGE)) - 1, map.z),
   };
 }
 

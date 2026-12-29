@@ -1,25 +1,22 @@
 // A small local server. It listens to this computer only and answers nothing but GET requests.
-import fs from 'node:fs/promises';
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { mapImage } from './mapimage.js';
 import { ROOT } from './paths.js';
 import * as saves from './saves.js';
 
-const PAGES = {
-  '/': ['index.html', 'text/html; charset=utf-8'],
-  '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
-  '/places.js': ['places.js', 'text/javascript; charset=utf-8'],
-  '/style.css': ['style.css', 'text/css; charset=utf-8'],
-};
+const PUBLIC = path.join(ROOT, 'public');
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+/** Address → file. Only these files can be asked for, so an address cannot lead out of the folder. */
+const PAGES = new Map(fs.readdirSync(PUBLIC, { recursive: true }).filter(f => path.extname(f) in TYPES).map(f => [`/${f.replaceAll('\\', '/')}`, f]));
+PAGES.set('/', 'index.html');
 const JSON_TYPE = 'application/json; charset=utf-8';
 
 async function respond(url) {
   const json = data => ({ type: JSON_TYPE, body: JSON.stringify(data) });
-  if (Object.hasOwn(PAGES, url)) {
-    const [file, type] = PAGES[url];
-    return { type, body: await fs.readFile(path.join(ROOT, 'public', file)) };
-  }
+  const page = PAGES.get(url);
+  if (page) return { type: TYPES[path.extname(page)], body: await fs.promises.readFile(path.join(PUBLIC, page)) };
   if (url === '/api/reserves') return json(saves.available());
   const [, what, number] = /^\/(api\/reserve|api\/stamp|map)\/(\d{1,3})$/.exec(url) ?? [];
   if (!what) return null;

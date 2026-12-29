@@ -126,6 +126,7 @@ export function readSave(file) {
 // --- RTPC: settings trees ----------------------------------------------------
 
 const FLOATS = { 4: 2, 5: 3, 6: 4, 7: 9, 8: 16 };   // vectors and matrices by property type
+const FLOAT_LIST = 10;                                // its length comes first
 
 /** Returns the root node: { hash, props: Map, children }. A 64-bit id is a BigInt. */
 export function parseRtpc(b) {
@@ -139,6 +140,7 @@ export function parseRtpc(b) {
       else if (type === 2) props.set(key, b.readFloatLE(q + 4));
       else if (type === 3) props.set(key, cString(b, value));
       else if (type in FLOATS) props.set(key, Array.from({ length: FLOATS[type] }, (_, k) => b.readFloatLE(value + 4 * k)));
+      else if (type === FLOAT_LIST) props.set(key, Array.from({ length: b.readUInt32LE(value) }, (_, k) => b.readFloatLE(value + 4 + 4 * k)));
       else if (type === 13) props.set(key, b.readBigUInt64LE(value));
     }
     const q = (data + 9 * propCount + 3) & ~3;

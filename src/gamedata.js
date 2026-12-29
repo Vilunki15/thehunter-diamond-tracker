@@ -1,4 +1,5 @@
 // The game's own data: score ranges, daily schedules, need zone locations and the reserve's place on its map.
+import { border } from './borders.js';
 import { hash32 as h, parseAdf, parseRtpc, readArchived, sarcFiles, splitAdf, u32, walk } from './formats.js';
 import { readOutposts } from './outposts.js';
 import { archiveDir, NotFound } from './paths.js';
@@ -104,8 +105,8 @@ const populationNodes = data => parseRtpc(data).children.find(n => n.hash === h(
 const reserveCache = new Map();
 
 /**
- * What the game's files tell about a reserve: { species: Map, zones: Map, outposts, spawnFile, area, map }.
- * `area` is the hunting area, and `map` the north-west corner of the game's map, both in metres.
+ * What the game's files tell about a reserve: { species: Map, zones: Map, outposts, spawnFile, area, border, map }.
+ * `area` is the square that has the need zones, `border` the real border, and `map` the north-west corner of the game's map, both in metres.
  */
 export function reserve(id) {
   const result = reserveCache.get(id) ?? readReserve(id);
@@ -150,6 +151,6 @@ function readReserve(id) {
   const spawnFile = `${place.get(SPAWN_POINTS)}.bl`;
   return {
     species: speciesHere, zones, outposts: readOutposts(id, spawnFile), spawnFile,
-    area: { x0, z0, x1, z1 }, map: { x: -centre[0] - HALF_MAP, z: -centre[2] - HALF_MAP },
+    area: { x0, z0, x1, z1 }, border: border(id), map: { x: -centre[0] - HALF_MAP, z: -centre[2] - HALF_MAP },
   };
 }

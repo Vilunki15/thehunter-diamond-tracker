@@ -1,3 +1,5 @@
 # Settings of this computer
 config.json
 node_modules/
+# The package for friends, made by tools/package.js
+dist/

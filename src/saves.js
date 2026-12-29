@@ -1,6 +1,7 @@
 // The player's saves combined with the game's data. Files are only ever opened for reading.
 import fs from 'node:fs';
 import path from 'node:path';
+import { holes } from './borders.js';
 import { readSave, u32 } from './formats.js';
 import { displayName, medalLimits, NEEDS, pickFur, populationKey, reserve, species } from './gamedata.js';
 import { mapBox } from './mapimage.js';
@@ -118,7 +119,7 @@ export function load(id) {
     id, name: reserveName(id), stamp: version, species: list, zones, clock, player: position,
     replaced, added: [...unseen].map(hash => displayName(types.get(world.species.get(hash).typeId)?.key ?? 'unknown species')),
     savedAt: modified(savePath(populationFile(id))) / 1000,
-    outposts: outposts(id, world.outposts), area: world.area, image: mapBox(id),
+    outposts: outposts(id, world.outposts), area: world.area, border: world.border, holes: holes(id), image: mapBox(id),
   };
 }
 

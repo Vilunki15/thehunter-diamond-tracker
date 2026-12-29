@@ -5,8 +5,10 @@ The tool **only reads** the game's files and saves. It never changes them, and i
 
 ## Start
 
-1. Install [Node.js](https://nodejs.org) (version 20 or newer) if you do not have it yet.
-2. Double-click `start.bat`. The map opens in your browser. Close the black window when you are done.
+- **From the zip package:** extract the whole zip, and double-click `start.bat`. Node.js is included.
+- **From the source code:** install [Node.js](https://nodejs.org) (version 20 or newer) if you do not have it yet, and double-click `start.bat`.
+
+The map opens in your browser. Close the black window when you are done.
 
 There is no `npm install` step, because the tool uses no packages. From a command line, `npm start` does the same.
 
@@ -26,6 +28,8 @@ The server listens to your own computer only (`127.0.0.1`), so nobody else on th
 
 The background is the game's own map. The small houses are the outposts: a filled one you have visited, and a hollow one you have not. Point at a house to see its name.
 
+The light red line is the real border of the reserve, and everything outside it is darker. Cross it in the game, and you have about 20 seconds to come back.
+
 A marker shows where a herd is at the hour on the clock. A circle shows where it is best to wait for it, at the hours next to its number. A herd walks about a kilometre between its places during a day, so the two are often apart.
 
 Choose a species, and what to look for: diamonds, rare furs, 80% or better, 70% or better, or any animal. The number after each choice tells how many there are.
@@ -37,6 +41,13 @@ A Great One is worth 10 points, a diamond or a rare fur 5 and any other listed a
 A rare fur is one that fewer than one animal in a hundred has. The odds are shown after its name, for example *Albino (1 in 2,000)*.
 
 The map updates by itself when the game saves.
+
+The button *Field guide* opens a collection of useful and fun facts from the game's files: how animals notice you, what makes a diamond, what hunting pressure does, what is hidden beyond the borders, and how the game is made.
+
+## Share it with a friend
+
+`npm run package` makes `dist/DiamondTracker-<version>.zip`. It works on a 64-bit Windows computer without Node.js, because the official `node.exe` is in it.
+Your settings and saves do not go in: the tool shows the animals of the computer where it runs, so the friend needs the game too.
 
 ## Good to know
 
@@ -69,7 +80,7 @@ If an update changes the file format itself, the page shows an error and `npm te
 
 ## Settings
 
-The game and the saves are found automatically. If something is not found, create `config.json` in this folder:
+The game and the saves are found automatically from Steam and the Epic Games launcher. If something is not found, create `config.json` in this folder:
 
 ```json
 {
@@ -84,10 +95,13 @@ The game and the saves are found automatically. If something is not found, creat
 - `src/server.js` answers the browser's requests.
 - `src/formats.js` reads the game's file formats.
 - `src/gamedata.js` gets the species, furs, schedules and places from the game's archives.
+- `src/borders.js` gets the borders of the reserves.
 - `src/outposts.js` gets the outposts. Their names and icon ids are in `src/outposts.json`, which `npm run outposts` makes from the game's files.
 - `src/mapimage.js` puts the background together from the game's map tiles.
 - `src/saves.js` combines them with your saves.
 - `public/places.js` finds the areas and the spots.
 - `public/app.js` is the user interface.
+- `public/guide.html` is the field guide.
+- `tools/package.js` makes the zip package.
 
 Tests: `npm test`
