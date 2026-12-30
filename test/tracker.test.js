@@ -3,19 +3,24 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import zlib from 'node:zlib';
 import { arrival, bearing, extendAreas, findAreas, legs, slotAt, SPOT_RADIUS, spotFinder } from '../public/places.js';
-import { compare, harvests, markHarvests } from '../src/feed.js';
+import { compare, harvests, keepHarvests, markHarvests } from '../src/feed.js';
 import { hash32, readSave, u32 } from '../src/formats.js';
+import { readHistory, writeHistory } from '../src/history.js';
 import { drawTile, mapBox, mapImage, png } from '../src/mapimage.js';
 import { savedId } from '../src/outposts.js';
 import { namedReserves, reserveName } from '../src/reserves.js';
 import { level, medalLimits, pickFur, reserve, species } from '../src/gamedata.js';
-import { archiveDir, savesDir } from '../src/paths.js';
+import { archiveDir, historyDir, savesDir } from '../src/paths.js';
 import * as saves from '../src/saves.js';
 import { serve } from '../src/server.js';
+
+const ownHistory = process.env.DIAMOND_TRACKER_HISTORY = fs.mkdtempSync(path.join(os.tmpdir(), 'diamond-tracker-'));   // the real one stays as it is
+after(() => fs.rmSync(ownHistory, { recursive: true }));
 
 const hasGame = (() => { try { return Boolean(archiveDir() && savesDir()); } catch { return false; } })();
 
@@ -125,6 +130,15 @@ describe('where to go', () => {
     const marked = markHarvests(events, log([151.235, 0, 2100], [20, 4, 900]));
     assert.deepEqual([...brief(marked), marked[0].medal], [['harvested', 224.59, 2100], ['gone', 50, 2000], ['new', 60, 2000], 'diamond'], 'a harvest from before the earlier save is another animal');
     assert.deepEqual([compare(after, after), harvests({})], [[], []]);
+  });
+
+  test('the harvests that the live feed needs are kept, and a changed species is no news', () => {
+    const h = at => ({ name: 1, score: 2.5, medal: '', at }), since = at => [{ since: at }];
+    assert.deepEqual(keepHarvests([h(10), h(20)], [h(20), h(30)], since(15)), [h(20), h(30)]);
+    assert.deepEqual(keepHarvests([h(10)], [h(20)], []), []);
+    const save = (at, revision, kg) => ({ at, list: [{ key: 'moose', revision, herds: [{ zones: [], animals: [{ kg }] }] }] });
+    assert.equal(compare(save(1, 1, 400), save(2, 1, 500)).length, 2);
+    assert.equal(compare(save(1, 1, 400), save(2, 2, 500)).length, 0);
   });
 
   test('a harvest whose score a bad hit has lowered is found by its species', () => {
@@ -243,6 +257,21 @@ describe('the game files', { skip: !hasGame && 'the game or its saves were not f
     const { id } = saves.available()[0], { feed } = saves.load(id);
     assert.ok(feed.every((e, i) => ['new', 'gone', 'harvested'].includes(e.kind) && (!i || e.at <= feed[i - 1].at)));
     assert.deepEqual(saves.load(id).feed, feed);
+  });
+
+  test('the live feed is remembered after closing', async () => {
+    const { id } = saves.available()[0];
+    saves.load(id);
+    const { last, log } = readHistory(id), [{ key, name, herds: [{ zones, animals }] }] = last.list;
+    const old = { kind: 'new', at: last.at - 9e6, since: last.at - 9e6 - 60, species: key, name, route: zones, animal: { ...animals[0], kg: 0.02 } };
+    animals.push({ ...animals[0], kg: 0.01 });   // an animal that was there when the tool was closed
+    writeHistory(id, { last: { ...last, at: last.at - 1 }, events: [old], log });
+    const { feed } = (await import('../src/saves.js?started-again')).load(id);
+    assert.deepEqual(feed.map(e => [e.kind === 'new', e.animal.kg]), [[false, 0.01], [true, 0.02]]);
+    assert.deepEqual(readHistory(id).events.map(e => e.animal.kg), [0.02, 0.01]);
+    assert.deepEqual(fs.readdirSync(historyDir()).filter(f => !/^\d+\.json$/.test(f)), []);
+    fs.writeFileSync(path.join(historyDir(), `${id}.json`), '{"last":');
+    assert.deepEqual(readHistory(id), { last: null, events: [], log: [] }, 'a broken file is no obstacle');
   });
 
   test('every animal of the save is shown or named as replaced', () => {

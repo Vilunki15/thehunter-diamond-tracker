@@ -10,9 +10,10 @@ const key = ({ species, animal: a }) => [species.key, a.male, a.kg, a.score].joi
 /**
  * What has changed from one save to the next one. Both are { at, list }: the time in seconds and the species with their herds.
  * An animal is known by its species, sex, weight and score, so a move to another herd is no change.
+ * A species that a game update has changed is left out, because the game makes all its animals anew.
  */
 export function compare(before, after) {
-  const animals = (list, other) => list.filter(s => !s.recreated && other.some(o => o.key === s.key))
+  const animals = (list, other) => list.filter(s => !s.recreated && other.some(o => o.key === s.key && o.revision === s.revision))
     .flatMap(species => species.herds.flatMap(herd => herd.animals.map(animal => ({ species, herd, animal }))));
   const left = new Map(), added = [];
   for (const e of animals(before.list, after.list)) left.set(key(e), [...(left.get(key(e)) ?? []), e]);
@@ -26,6 +27,12 @@ const logName = species => hash32(`animal_${species.replaceAll('_', '')}_name`) 
 
 /** The game's hunting log as { name, score, medal, at }. */
 export const harvests = log => (log.HarvestHistory ?? []).map(h => ({ name: h.SpeciesName >>> 0, score: h.Score, medal: MEDALS[h.TrophyScore] ?? '', at: Number(h.Timestamp) }));
+
+/** The harvests known so far and the new ones, from the time of the events. The game's own log has only the last 20. */
+export function keepHarvests(known, log, events) {
+  const id = h => [h.at, h.name, h.score].join(), old = new Set(known.map(id)), first = Math.min(...events.map(e => e.since));
+  return [...known, ...log.filter(h => !old.has(id(h)))].filter(h => h.at >= first);
+}
 
 /**
  * Marks the lost animals that the player has harvested, and puts the newest change first.

@@ -1,7 +1,7 @@
 # theHunter Diamond Tracker
 
 Shows the herds of theHunter: Call of the Wild on a map, and tells where and when to find the good animals.
-The tool **only reads** the game's files and saves. It never changes them, and it does not touch a running game.
+The tool **only reads** the game's files and saves. It never changes them, and it does not touch a running game. The only thing it writes is its own folder `history`, for the live feed.
 
 This is an unofficial tool made by a fan, and it is free.
 Parts of the materials used are property of Fatalist Development or its affiliates. All rights reserved.
@@ -53,15 +53,19 @@ A rare fur is one that fewer than one animal in a hundred has. The odds are show
 In a route, a click on an outpost, a herd, a spot or yourself takes its exact place. Drag a point to move it, drag the line to bend it, and right-click a point to remove it. *Done*, Esc or a double click ends the measuring.
 The routes stay in your browser, separately for each reserve. The lengths are straight lines on the map, so hills make the real walk a little longer.
 
-The map updates by itself when the game saves, and so does the live feed. It also tells what happened before you opened the map, because the game keeps its last few saves as backups.
+The map updates by itself when the game saves, and so does the live feed. It also tells what happened while the tool was closed: it remembers the last save it saw and the newest 40 changes of each reserve. The first time, it looks at the few older saves that the game keeps as backups.
 *Harvested* comes from your hunting log. *Gone* means that the animal is no longer in the save but not in your log either: for example, you have not claimed it yet, or a friend shot it. Waterfowl are left out, because the game may create them anew.
 
 The button *Field guide* opens a collection of useful and fun facts from the game's files: how animals notice you, what makes a diamond, what hunting pressure does, what is hidden beyond the borders, and how the game is made.
 
+## Update to a new version
+
+Extract the new zip and start it from there. To keep the live feed, move the folder `history` from the old version to the new one. Then you can delete the old version.
+
 ## Share it with a friend
 
 `npm run package` makes `dist/DiamondTracker-<version>.zip`. It works on a 64-bit Windows computer without Node.js, because the official `node.exe` is in it.
-Your settings and saves do not go in: the tool shows the animals of the computer where it runs, so the friend needs the game too.
+Your settings, saves and live feed do not go in: the tool shows the animals of the computer where it runs, so the friend needs the game too.
 
 ## Good to know
 
@@ -114,6 +118,7 @@ The game and the saves are found automatically from Steam and the Epic Games lau
 - `src/mapimage.js` puts the background together from the game's map tiles.
 - `src/saves.js` combines them with your saves.
 - `src/feed.js` finds what has changed between two saves.
+- `src/history.js` remembers the changes when the tool is closed.
 - `public/places.js` finds the areas and the spots, and measures routes.
 - `public/app.js` is the user interface.
 - `public/guide.html` is the field guide.

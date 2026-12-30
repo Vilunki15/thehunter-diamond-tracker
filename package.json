@@ -1,6 +1,6 @@
 {
   "name": "thehunter-diamond-tracker",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Shows the herds of theHunter: Call of the Wild on a map, and where and when to find the good animals.",
   "private": true,
   "type": "module",

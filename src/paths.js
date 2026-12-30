@@ -1,5 +1,6 @@
 // Finds the game and the saves on this computer. config.json overrides the search.
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -65,6 +66,12 @@ function documentDirs() {
     ?.replace(/%(\w+)%/g, (text, name) => process.env[name] ?? text);
   const usual = ['Documents', path.join('OneDrive', 'Documents'), path.join('OneDrive', 'Tiedostot')];
   return new Set([own, ...usual.map(d => path.join(os.homedir(), d))].filter(Boolean));
+}
+
+/** Where the live feed is remembered. Each player's saves have a folder of their own, named so that it does not tell whose they are. */
+export function historyDir() {
+  const player = createHash('sha256').update(savesDir().toLowerCase()).digest('hex').slice(0, 12);
+  return path.join(process.env.DIAMOND_TRACKER_HISTORY ?? path.join(ROOT, 'history'), player);
 }
 
 export function savesDir() {

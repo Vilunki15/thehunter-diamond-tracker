@@ -2,9 +2,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { holes } from './borders.js';
-import { compare, harvests, markHarvests } from './feed.js';
+import { compare, harvests, keepHarvests, markHarvests } from './feed.js';
 import { readSave, u32 } from './formats.js';
 import { displayName, level, medalLimits, NEEDS, pickFur, populationKey, reserve, species } from './gamedata.js';
+import { readHistory, writeHistory } from './history.js';
 import { mapBox } from './mapimage.js';
 import { savesDir } from './paths.js';
 import { isNamed, reserveName } from './reserves.js';
@@ -100,7 +101,7 @@ function readPopulations(id, file) {
     const herds = pop.Groups.map(g => ({ animals: g.Animals.map(a => readAnimal(a, type, limits)).sort(bestFirst), zones: g.NeedZonePathGuids.map(u32) }));
     const key = type.key || '?';
     list.push({
-      key, name: displayName(key),
+      key, name: displayName(key), revision: pop.Revision,
       schedule: meta.schedule.map(s => ({ start: s.start, need: NEEDS[s.need] ?? '?' })),
       diamondScore: round(limits.diamond, 2), topLevel: level(type.heavy, type.hi, type),
       recreated: WATERFOWL.some(w => key.includes(w)),
@@ -111,17 +112,18 @@ function readPopulations(id, file) {
   return { list, replaced, unseen };
 }
 
-const histories = new Map();   // reserve → the newest save seen { at, list } and the changes before it
+const histories = new Map();   // reserve → what readHistory tells
 
 /**
- * The newest changes of the reserve. The game keeps a few older saves as backups, so the changes
- * are known also from the time when nobody was looking at the map.
+ * The newest changes of the reserve. They are known also from the time when nobody was looking at the map:
+ * the tool remembers the last save it saw, and the game keeps a few older saves as backups.
  */
 function changes(id, now) {
   const slots = path.join(savesDir(), 'slots');
   const older = (fs.existsSync(slots) ? fs.readdirSync(slots) : []).map(slot => path.join(slots, slot, populationFile(id)))
     .map(file => ({ file, at: (modified(file) ?? 0) / 1000 }));
-  let { last, events } = histories.get(id) ?? { last: null, events: [] };
+  const known = histories.get(id) ?? readHistory(id);
+  let { last, events } = known;
   for (const save of [...older, now].filter(s => s.at && s.at <= now.at).sort((a, b) => a.at - b.at)) {
     if (last && save.at <= last.at) continue;
     let list;
@@ -129,8 +131,10 @@ function changes(id, now) {
     if (last) events = [...events, ...compare(last, { at: save.at, list })].slice(-CHANGES);
     last = { at: save.at, list };
   }
-  histories.set(id, { last, events });
-  return markHarvests(events, harvests(readOptional('hunting_log_adf')));
+  const log = keepHarvests(known.log, harvests(readOptional('hunting_log_adf')), events), history = { last, events, log };
+  if (last.at !== known.last?.at || log.length !== known.log.length) writeHistory(id, history);
+  histories.set(id, history);
+  return markHarvests(events, log);
 }
 
 /** Everything the browser needs for one reserve. */
