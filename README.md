@@ -42,7 +42,7 @@ Choose what to look for: Diamonds, rare furs, Gold or better, Silver or better, 
 If there are fewer than five, the button *Show the next best* adds the ten next best animals to the list and the map.
 With *Any animal* the best hotspots are the ones with the most herds and animals. When all species are shown, ordinary waterfowl do not count, because their big flocks would hide everything else.
 
-The page is in English or Finnish: choose EN or FI in the corner. The names of the game, such as Gold and Great One, stay in English. *How to use* tells the same as this chapter in short.
+The page is in English or Finnish: choose EN or FI in the corner. The names of the game, such as Gold and Great One, stay in English. In Finnish, each species also has its Finnish name after it: *Gemsbok (keihäsantilooppi)*. *How to use* tells the same as this chapter in short.
 
 A Great One is worth 10 points, a diamond or a rare fur 5 and any other listed animal 1. The percentage is the animal's place on the medal scale of its species: diamond starts at 90%, gold at 60% and silver at 20%.
 
@@ -123,7 +123,7 @@ The game and the saves are found automatically from Steam and the Epic Games lau
 - `src/history.js` remembers the changes when the tool is closed.
 - `public/places.js` finds the areas and the spots, and measures routes.
 - `public/app.js` is the user interface.
-- `public/texts.js` has the texts of the page in English and Finnish.
+- `public/texts.js` has the texts of the page in English and Finnish, and the Finnish names of the species.
 - `public/help.*.html` are the instructions and `public/guide.*.html` the field guide, a file for each language.
 - `tools/package.js` makes the zip package.
 

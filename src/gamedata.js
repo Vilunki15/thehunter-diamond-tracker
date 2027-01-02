@@ -17,7 +17,7 @@ const HALF_MAP = 8192;       // metres from the centre of the game's map to its 
 const SLOTS = Array.from({ length: 16 }, (_, i) => h(`schedule_${i}`));
 const DISPLAY_NAMES = {
   eu_rabbit: 'European rabbit', eu_hare: 'European hare', eu_bison: 'European bison', prong_horn: 'Pronghorn',
-  pere_davids_deer: "Père David's deer", rockymountain_elk: 'Rocky Mountain elk',
+  pere_davids_deer: "Père David's deer", ankole_watusi: 'Ankole-Watusi', scimitar_horned_oryx: 'Scimitar-horned oryx', rockymountain_elk: 'Rocky Mountain elk',
   sidestriped_jackal: 'Side-striped jackal', green_wing_teal: 'Green-winged teal', rio_grande_turkey: 'Rio Grande turkey',
   north_american_beaver: 'North American beaver', south_american_tapir: 'South American tapir',
   // furs

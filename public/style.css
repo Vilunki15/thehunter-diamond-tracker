@@ -64,6 +64,7 @@ nav button[aria-selected=true] { color: var(--text); border-bottom-color: var(--
 .item small, .dim { color: var(--dim); font-size: 12.5px; }
 .item .line { display: block; }
 .item .top { display: flex; justify-content: space-between; gap: 8px; }
+.item .top > small { flex: none; }
 .place { border-bottom: 1px solid var(--border); padding: 6px 0; }
 .place .item .top b { font-size: 15px; }
 .place .animal { padding-left: 34px; }
@@ -74,7 +75,7 @@ nav button[aria-selected=true] { color: var(--text); border-bottom-color: var(--
 .mark.fur { background: var(--fur); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); width: 12px; margin-right: 5px; }
 .mark.plain { background: #56646b; transform: scale(.6); }
 .sex { display: inline-block; width: 12px; height: 12px; margin-right: 5px; vertical-align: -1px; }
-b + .sex { margin: 0 0 0 7px; }
+b + .sex, .dim + .sex { margin: 0 0 0 7px; }
 .sex.male { background: var(--male); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-width='1.8'%3E%3Cpath d='M7.2 4.8L10.9 1.1M6.9 1h4.1v4.1'/%3E%3Ccircle cx='4.6' cy='7.4' r='3.5'/%3E%3C/svg%3E"); }
 .sex.female { background: var(--female); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23000' stroke-width='1.8'%3E%3Cpath d='M6 7.4V12M3.7 9.8h4.6'/%3E%3Ccircle cx='6' cy='4.2' r='3.2'/%3E%3C/svg%3E"); }
 /* What the map shows, and the 24-hour strip of each spot */
@@ -112,10 +113,12 @@ canvas.measuring { cursor: crosshair; }
 #routes .buttons { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 4px 2px; }
 #herd { position: absolute; top: 12px; right: 12px; width: 330px; max-height: max(40%, calc(100% - var(--below))); overflow-y: auto; background: #1c2225f2; border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
 #herd h2 { margin: 0 32px 2px 0; font-size: 17px; }
+#herd h2 small { color: var(--dim); font-size: 14px; font-weight: 400; }
 #herd h3 { margin: 12px 0 4px; font-size: 13px; color: var(--dim); font-weight: 600; }
 #herd .close { position: absolute; top: 8px; right: 8px; padding: 2px 9px; }
 #herd table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 #herd td { padding: 4px 6px 4px 0; vertical-align: top; border-top: 1px solid #2a3236; }
+#herd td:first-child { white-space: nowrap; }
 #herd td:last-child { padding-right: 0; }
 #herd tr.now td { background: #33322a; }
 #herd .right { text-align: right; }

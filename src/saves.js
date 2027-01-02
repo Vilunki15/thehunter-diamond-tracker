@@ -94,7 +94,8 @@ function readPopulations(id, file) {
     // The game uses a saved population only when its revision is the current one. Otherwise it makes new herds.
     if (!type || pop.Revision !== meta.revision) {
       const animals = pop.Groups.reduce((n, g) => n + g.Animals.length, 0);
-      replaced.push({ name: displayName(type?.key ?? populationKey(hash) ?? 'unknown species'), animals });
+      const key = type?.key ?? populationKey(hash) ?? 'unknown species';
+      replaced.push({ key, name: displayName(key), animals });
       continue;
     }
     const limits = medalLimits(type);
@@ -148,7 +149,7 @@ export function load(id) {
   }
   return {
     id, name: reserveName(id), stamp: version, species: list, zones, clock, player: position,
-    replaced, added: [...unseen].map(hash => displayName(types.get(world.species.get(hash).typeId)?.key ?? 'unknown species')),
+    replaced, added: [...unseen].map(hash => types.get(world.species.get(hash).typeId)?.key ?? 'unknown species').map(key => ({ key, name: displayName(key) })),
     savedAt, feed: changes(id, { at: savedAt, list }),
     outposts: outposts(id, world.outposts), area: world.area, border: world.border, holes: holes(id), image: mapBox(id),
   };

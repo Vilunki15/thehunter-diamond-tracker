@@ -8,6 +8,7 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import zlib from 'node:zlib';
 import { arrival, bearing, findRanges, legs, slotAt, SPOT_RADIUS, spotFinder } from '../public/places.js';
+import { TEXTS } from '../public/texts.js';
 import { compare, harvests, keepHarvests, markHarvests } from '../src/feed.js';
 import { hash32, readSave, u32 } from '../src/formats.js';
 import { readHistory, writeHistory } from '../src/history.js';
@@ -348,6 +349,9 @@ describe('the game files', { skip: !hasGame && 'the game or its saves were not f
       }
     }
     const byKey = new Map([...species().values()].map(t => [t.key, t]));
+    const animals = [...byKey.keys()].filter(key => !['homo_sapien', 'unknown'].includes(key)), { species: finnish } = TEXTS.fi;
+    assert.deepEqual(animals.filter(key => !finnish[key]), [], 'every species has a Finnish name');
+    assert.deepEqual(Object.keys(finnish).filter(key => !byKey.has(key)), [], 'and there are no names for unknown species');
     for (const [key, difficulty] of [['roe_deer', 0.25], ['moose', 0.5], ['black_bear', 1]]) {
       const t = byKey.get(key);
       assert.deepEqual([t.difficulty, level(t.heavy, t.hi, t)], [difficulty, top[difficulty]], key);

@@ -1,4 +1,5 @@
 // Every text of the page in each language. The names of the game stay in English: medals, Great Ones, species, furs, levels and places.
+// After the name of a species the page shows its name in the language of the page too.
 
 const formats = new Map();   // making a number format is slow, so each one is made only once
 function decimal(n, d, locale) {
@@ -13,6 +14,7 @@ const LEVELS = ['trivial', 'minor', 'very easy', 'easy', 'medium', 'hard', 'very
 
 const enCount = (one, many) => n => `${plain(n, 'en-GB')} ${n === 1 ? one : many}`;
 const en = {
+  species: {},   // the names of the species in this language, when they are not the same as in the game
   name: 'English', medals: MEDALS, levels: LEVELS,
   int: n => plain(n, 'en-GB'), num: (n, d = 1) => decimal(n, d, 'en-GB'), percent: n => `${n}%`,
   page: {
@@ -69,7 +71,43 @@ const en = {
 };
 
 const fiCount = (one, many) => n => `${plain(n, 'fi-FI')} ${n === 1 ? one : many}`, fiTerm = term => n => `${plain(n, 'fi-FI')} × ${term}`;
+/**
+ * The Finnish names of the species, by the game's own key. They are from laji.fi of the Finnish Biodiversity Information Facility,
+ * and the ones that it lacks from the Finnish Wikipedia. A subspecies without a name of its own has the name of the species.
+ */
+const FINNISH_SPECIES = {
+  american_alligator: 'mississippinalligaattori', american_mink: 'minkki', ankole_watusi: 'nauta', antelope_jackrabbit: 'kaktusjänis',
+  axis_deer: 'aksiskauris', banteng: 'bantengi', barasingha: 'barasinga', beceite_ibex: 'pyreneittenvuohi', bengal_tiger: 'intiantiikeri',
+  bighorn_sheep: 'amerikanlammas', black_bear: 'mustakarhu', black_caiman: 'suokaimaani', black_grouse: 'teeri', blackbuck: 'besoaarigaselli',
+  blacktail_deer: 'mustahäntäkauris', blue_sheep: 'baraali', blue_wildebeest: 'juovagnuu', bobcat: 'punailves', canada_goose: 'kanadanhanhi',
+  cape_buffalo: 'afrikanpuhveli', capybara: 'kapybara', caribou: 'karibu', chamois: 'gemssi', cinnamon_teal: 'punatavi',
+  collared_peccary: 'pikkupekari', coyote: 'kojootti', desert_bighorn_sheep: 'amerikanlammas', dusky_grouse: 'tuhkapyy',
+  eastern_cottontail_rabbit: 'pumpulihäntäkaniini', eastern_grey_kangaroo: 'harmaaisokenguru', eastern_wild_turkey: 'kalkkuna', eu_bison: 'visentti',
+  eu_hare: 'rusakko', eu_rabbit: 'kani', eurasian_brown_bear: 'karhu', eurasian_lynx: 'ilves', eurasian_pine_marten: 'näätä', eurasian_teal: 'tavi',
+  eurasian_wigeon: 'haapana', eurasian_woodcock: 'lehtokurppa', european_badger: 'mäyrä', fallow_deer: 'täpläkauris',
+  feral_goat: 'villiintynyt vuohi', feral_pig: 'villiintynyt sika', ferruginous_duck: 'ruskosotka', gadwall: 'harmaasorsa',
+  gemsbok: 'keihäsantilooppi', goldeneye: 'telkkä', gray_fox: 'harmaakettu', gray_wolf: 'susi', greater_grison: 'grisoni',
+  gredos_ibex: 'pyreneittenvuohi', green_wing_teal: 'amerikantavi', greylag_goose: 'merihanhi', grizzly_bear: 'harmaakarhu',
+  harlequin_duck: 'virta-alli', hazel_grouse: 'pyy', hog_deer: 'rytökauris', iberian_mouflon: 'mufloni', iberian_wolf: 'iberiansusi',
+  jackrabbit: 'valkohäntäjänis', jaguar: 'jaguaari', javan_rusa: 'timorinkauris', lesser_kudu: 'pikkukudu', lion: 'leijona', magpie_goose: 'puuhanhi',
+  mallard: 'sinisorsa', manitoban_elk: 'vapiti', mexican_bobcat: 'punailves', moose: 'hirvi', mountain_goat: 'lumivuohi', mountain_hare: 'metsäjänis',
+  mule_deer: 'muulipeura', nilgai: 'nilgauantilooppi', north_american_beaver: 'amerikanmajava', northern_bobwhite_quail: 'peltoviiriäinen',
+  northern_pintail: 'jouhisorsa', northern_red_muntjac: 'muntjakki', ocelot: 'oselotti', pere_davids_deer: 'milu', pheasant: 'fasaani',
+  plains_bison: 'preeriabiisoni', prong_horn: 'hanka-antilooppi', puma: 'puuma', raccoon: 'pesukarhu', raccoon_dog: 'supikoira',
+  red_deer: 'isokauris', red_fox: 'kettu', red_grouse: 'nummiriekko', red_squirrel: 'orava', reindeer: 'peura', rio_grande_turkey: 'kalkkuna',
+  rock_ptarmigan: 'kiiruna', rockymountain_elk: 'vapiti', roe_deer: 'metsäkauris', ronda_ibex: 'pyreneittenvuohi', roosevelt_elk: 'vapiti',
+  saltwater_crocodile: 'suistokrokotiili', sambar: 'sambarhirvi', scimitar_horned_oryx: 'sapeliantilooppi', scrub_hare: 'pensasjänis',
+  siberian_musk_deer: 'myskikauris', siberian_weasel: 'siperiankärppä', sidestriped_jackal: 'juovasakaali', sika_deer: 'japaninkauris',
+  snow_goose: 'lumihanhi', snow_leopard: 'lumileopardi', south_american_tapir: 'amerikantapiiri', southeastern_ibex: 'pyreneittenvuohi',
+  spectacled_bear: 'silmälasikarhu', springbok: 'hyppygaselli', stubble_quail: 'sänkiviiriäinen', tahr: 'himalajantari', taruca: 'perunhemuli',
+  tibetan_fox: 'tiibetinkettu', tufted_duck: 'tukkasotka', tundra_bean_goose: 'tundrametsähanhi', vicuna: 'vikunja', warthog: 'pahkasika',
+  water_buffalo: 'vesipuhveli', western_capercaillie: 'metso', western_mountain_coati: 'andienkoati', whitetail_deer: 'valkohäntäkauris',
+  wild_boar: 'villisika', wild_haggis: 'villihaggis', wild_hog: 'villisika', wild_turkey: 'kalkkuna', wild_yak: 'villijakki',
+  willow_ptarmigan: 'riekko', wood_bison: 'metsäbiisoni', wood_duck: 'morsiosorsa', woodland_caribou: 'metsäkaribu', woolly_hare: 'villakarvajänis',
+};
+
 const fi = {
+  species: FINNISH_SPECIES,
   name: 'Suomi', medals: MEDALS, levels: LEVELS,
   int: n => plain(n, 'fi-FI'), num: (n, d = 1) => decimal(n, d, 'fi-FI'), percent: n => `${n}\u00A0%`,
   page: {

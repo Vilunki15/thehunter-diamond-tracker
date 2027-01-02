@@ -37,7 +37,7 @@ test('the contents of the guide lead to its sections', () => {
 });
 
 test('every language has the same texts and pages', () => {
-  const kinds = (texts, path = '') => Object.entries(texts).flatMap(([key, t]) => (path === '' && key === 'server' ? []
+  const kinds = (texts, path = '') => Object.entries(texts).flatMap(([key, t]) => (path === '' && ['server', 'species'].includes(key) ? []
     : t && typeof t === 'object' && !Array.isArray(t) ? kinds(t, `${path}${key}.`) : [`${path}${key} ${Array.isArray(t) ? t.length : typeof t} ${typeof t === 'function' ? t.length : ''}`])).sort();
   const tags = f => [...page(f).matchAll(/<(\/?\w+)( id="[\w-]+")?/g)].map(m => m[0]);
   for (const [code, texts] of Object.entries(TEXTS)) {

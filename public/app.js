@@ -165,10 +165,14 @@ function computeSpots() {
 const cellKey = p => `${p.x},${p.z}`;
 const spotKey = s => `${s.id}:${s.start}:${s.part ?? ''}`;
 
+/** The name of a species, and after it the name in the language of the page: Gemsbok (keihäsantilooppi). */
+const nameOf = ({ key, name }) => name + localName(key);
+const localName = key => (T.species[key] ? ` (${T.species[key]})` : '');
+const nameTag = ({ key, name }, rest = '') => [el('b', {}, name), localName(key) ? el('span', { class: 'dim' }, localName(key)) : null, rest ? el('b', {}, rest) : null];
 function speciesList(group) {
-  const names = new Map();
-  for (const e of group) names.set(e.species.name, (names.get(e.species.name) ?? 0) + e.animals.length);
-  const texts = [...names].sort((a, b) => b[1] - a[1]).map(([name, n]) => (n > 1 ? `${name} ×${n}` : name));
+  const numbers = new Map();
+  for (const e of group) numbers.set(e.species, (numbers.get(e.species) ?? 0) + e.animals.length);
+  const texts = [...numbers].sort((a, b) => b[1] - a[1]).map(([s, n]) => [nameOf(s), n]).map(([name, n]) => (n > 1 ? `${name} ×${n}` : name));
   return texts.length > 6 ? T.moreSpecies(texts.slice(0, 5).join(', '), texts.length - 5) : texts.join(', ');
 }
 const speciesLine = group => (onlyOne() ? [] : [el('br'), el('small', {}, speciesList(group))]);
@@ -193,7 +197,8 @@ function summary(group) {
 
 function showPicked() {
   const list = picked();
-  $('species').textContent = !list.length ? T.page.allSpecies : onlyOne()?.name ?? T.speciesCount(list.length);
+  $('species').textContent = !list.length ? T.page.allSpecies : onlyOne() ? nameOf(onlyOne()) : T.speciesCount(list.length);
+  $('species').title = list.map(nameOf).join(', ');
   $('species-all').setAttribute('aria-pressed', !list.length);
 }
 function drawSpecies() {
@@ -203,7 +208,7 @@ function drawSpecies() {
     const box = el('input', { type: 'checkbox' }), n = wanted(s);
     box.checked = chosen.has(s.key);
     box.addEventListener('change', () => { if (box.checked) chosen.add(s.key); else chosen.delete(s.key); speciesChanged(); });
-    return el('label', { class: n ? '' : 'none' }, box, el('span', {}, s.name), el('small', {}, T.int(n)));
+    return el('label', { class: n ? '' : 'none' }, box, el('span', {}, s.name, el('small', {}, localName(s.key))), el('small', {}, T.int(n)));
   }));
 }
 function speciesChanged() {
@@ -222,7 +227,7 @@ function openSpecies(open) {
 /** How many animals of the choice there are, and the button that shows the next best ones after them. */
 function nextPart(...items) {
   if (!spare) return [];
-  const text = T.onlyHere(onlyOne()?.name, T.only[filter()](animalCount(entries)));
+  const text = T.onlyHere(onlyOne() && nameOf(onlyOne()), T.only[filter()](animalCount(entries)));
   return [el('p', { class: 'next' }, upper(text) + (showNext ? ` ${T.nextBest}` : '')),
     el('button', { class: 'more', type: 'button', 'aria-expanded': showNext, on: toggleNext }, showNext ? T.hideNext : T.showNext(spare)), ...items];
 }
@@ -230,7 +235,7 @@ function nextPart(...items) {
 function animalRow({ species, herd }, a) {
   const zone = zoneNow(species, herd);
   return el('button', { class: `item animal ${selected?.herd === herd ? 'selected' : ''}`, on: () => select(species, herd) },
-    el('span', { class: 'top' }, el('span', {}, mark(a), el('b', {}, species.name), sexIcon(a)), el('small', {}, distance(zone))),
+    el('span', { class: 'top' }, el('span', {}, mark(a), ...nameTag(species), sexIcon(a)), el('small', {}, distance(zone))),
     el('small', {}, describe(a) + (zone ? '' : ` · ${T.placeUnknown}`)));
 }
 
@@ -292,7 +297,7 @@ function herdItems() {
     ...herds.map(({ species, herd }) => {
       const a = herd.animals[0], furs = herd.animals.filter(x => x.fur && x !== a).map(x => el('small', { class: 'line' }, mark(x), sexIcon(x), describe(x)));
       return el('button', { class: `item ${selected?.herd === herd ? 'selected' : ''}`, on: () => select(species, herd) },
-        el('span', { class: 'top' }, el('span', {}, mark(a), el('b', {}, one ? herdName(herd) : `${species.name}, ${herdName(herd).toLowerCase()}`), herd.animals.length === 1 ? sexIcon(a) : ''), el('small', {}, distance(zoneNow(species, herd)))),
+        el('span', { class: 'top' }, el('span', {}, mark(a), ...(one ? [el('b', {}, herdName(herd))] : nameTag(species, `, ${herdName(herd).toLowerCase()}`)), herd.animals.length === 1 ? sexIcon(a) : ''), el('small', {}, distance(zoneNow(species, herd)))),
         el('small', {}, ...(a.pct || a.medal ? [T.bestOne, herd.animals.length > 1 ? sexIcon(a) : null, describe(a)] : [T.heaviest(T.num(Math.max(...herd.animals.map(x => x.kg))))])), ...furs);
     })];
 }
@@ -303,8 +308,8 @@ const notes = species => (species?.recreated ? [note(T.waterfowl)] : []);
 /** Species whose saved herds the game no longer uses. */
 function updateNotes() {
   const { replaced, added } = data, notes = [];
-  if (replaced.length) notes.push(note(T.replaced(replaced.map(r => `${r.name} (${T.int(r.animals)})`).join(', '))));
-  if (added.length) notes.push(note(T.added(added.join(', '))));
+  if (replaced.length) notes.push(note(T.replaced(replaced.map(r => `${nameOf(r)} ×${T.int(r.animals)}`).join(', '))));
+  if (added.length) notes.push(note(T.added(added.map(nameOf).join(', '))));
   return notes;
 }
 
@@ -334,7 +339,7 @@ function drawHerd() {
   });
   panel.replaceChildren(
     el('button', { class: 'close', type: 'button', 'aria-label': T.page.close, on: () => select(null) }, '×'),
-    el('h2', {}, species.name), el('div', { class: 'dim' }, herdName(herd)), ...notes(species),
+    el('h2', {}, species.name, el('small', {}, localName(species.key))), el('div', { class: 'dim' }, herdName(herd)), ...notes(species),
     el('h3', {}, T.placesOfDay), el('table', {}, el('tbody', {}, ...rows)),
     el('h3', {}, T.animalsTitle), el('table', {}, el('tbody', {}, ...herd.animals.map(a => el('tr', {},
       el('td', {}, mark(a), sexIcon(a), a.level ? levelName(a.level) : '', a.atypical ? el('div', { class: 'dim' }, T.nonTypical) : null, a.fur ? el('div', { class: 'dim' }, furText(a)) : null), el('td', { class: 'right' }, `${T.num(a.kg, 2)} kg`),
@@ -353,7 +358,7 @@ function drawFeed(old) {
   $('feed-list').replaceChildren(...(feed.length ? [] : [el('p', {}, T.noChanges)]), ...feed.map(c => {
     const at = findHerd(c.species, c.route), a = c.animal;
     return el(at ? 'button' : 'div', { class: `item ${known && !known.has(changeKey(c)) ? 'fresh' : ''}`, title: [T.changeHelp[c.kind], at && T.seeHerd].filter(Boolean).join('. '), on: () => at && select(at.species, at.herd) },
-      el('span', { class: 'top' }, el('span', {}, mark(a), el('b', {}, c.name), sexIcon(a)), el('small', {}, el('span', { class: c.kind }, T.changes[c.kind] + (c.medal ? `: ${T.medals[c.medal]}` : '')), ` ${timeText(c.at)}`)),
+      el('span', { class: 'top' }, el('span', {}, mark(a), ...nameTag({ key: c.species, name: c.name }), sexIcon(a)), el('small', {}, el('span', { class: c.kind }, T.changes[c.kind] + (c.medal ? `: ${T.medals[c.medal]}` : '')), ` ${timeText(c.at)}`)),
       el('small', {}, describe(a)));
   }));
 }
@@ -511,14 +516,18 @@ function drawPlaces(shown, w, h) {
   });
   for (const p of shown) { const [x, y] = toScreen(p); hits.push({ x, y, r: radiusOf(p), path: p.path, text: p.text, ...p.hit }); }
 }
-function drawNumber(p, i) {
+/** Finds a side of the place for its number, where neither a big marker nor another number with its hours is in the way. */
+function placeNumber(p) {
   const [cx, cy] = toScreen(p), r = radiusOf(p), sides = (p.path ? [[0, 0], [0, -28], [0, 28]] : [[0, -r], [0, r], [-r, 0], [r, 0]]).map(([dx, dy]) => [cx + dx, cy + dy]);
-  const [x, y] = sides.find(side => !hits.some(h => (h.big || h.badge) && near(side, [h.x, h.y], h.badge ? 28 : 19))) ?? sides[0];   // not over a marker or another number
+  const isFree = ([x, y]) => !hits.some(h => (h.badge ? Math.abs(x - h.x) < (p.label ? 82 : 28) && Math.abs(y - h.y) < 26 : h.big && near([x, y], [h.x, h.y], 19)));
+  const [x, y] = sides.find(isFree) ?? sides[0];
   p.badge = { x, y };
+  hits.push({ x, y, r: 14, badge: true, text: p.text, at: p, ...p.hit });
+}
+function drawNumber({ badge: { x, y } }, i) {
   g.beginPath(); g.arc(x, y, 13, 0, 7); g.fillStyle = '#e8a33d'; g.fill(); g.strokeStyle = EDGE; g.lineWidth = 2.5; g.stroke();
   g.fillStyle = '#1b1405'; g.font = '700 14px "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText(i + 1, x, y + 1); g.textAlign = 'left';
-  hits.push({ x, y, r: 14, badge: true, text: p.text, at: p, ...p.hit });
 }
 /** The herds at the time of the clock. In a crowd the ordinary ones are small, until you zoom in. */
 function drawHerds() {
@@ -539,7 +548,7 @@ function drawHerds() {
 /** What the map tells about a herd under the mouse. There are over a thousand herds, so each text is made only when it is needed. */
 function herdHint(e, i) {
   const best = e.animals.slice(0, 8).map(signed), more = e.animals.length - best.length;
-  return [`${e.species.name}, ${herdName(e.herd).toLowerCase()}`, ...best, ...(more ? [T.andMore(T.others(more)).trim()] : []), `${needName(e.species.schedule[i].need)} ${slotRange(e.species, i)}`].join('\n');
+  return [`${nameOf(e.species)}, ${herdName(e.herd).toLowerCase()}`, ...best, ...(more ? [T.andMore(T.others(more)).trim()] : []), `${needName(e.species.schedule[i].need)} ${slotRange(e.species, i)}`].join('\n');
 }
 const textOf = hit => (typeof hit.text === 'function' ? hit.text() : hit.text);
 /** All the places of the day, each in the colour of what the herd does there. */
@@ -577,8 +586,9 @@ function draw() {
   if (selected) drawRoute();
   if ($('l-markers').checked && mode === 'day' && !selected) drawDayPlaces();
   else if ($('l-markers').checked && (mode === 'now' || openSpot || selected)) drawHerds();   // the places of the day plan are from different hours
-  shown.forEach(drawNumber);
+  shown.forEach(placeNumber);
   drawLabels(shown.filter(p => p.label).map(p => ({ ...p.badge, gap: 17, text: p.label, color: p.color, now: p.open })));
+  shown.forEach(drawNumber);
   if (data.player) {
     const [x, y] = toScreen({ x: data.player[0], z: data.player[1] });
     shape(x, y, 'you', 6); hits.push({ x, y, r: 9, text: T.youHint, at: { x: data.player[0], z: data.player[1] }, name: T.you });
@@ -622,7 +632,7 @@ function drawFound() {
       seen.add(z);
       fillZone(zone, needColor(need) + '66');
       const [x, y] = toScreen(zone);
-      hits.push({ x, y, r: 9, at: zone, text: `${T.foundZone}\n${species.name}, ${needName(need).toLowerCase()} ${slotRange(species, i)}` });
+      hits.push({ x, y, r: 9, at: zone, text: `${T.foundZone}\n${nameOf(species)}, ${needName(need).toLowerCase()} ${slotRange(species, i)}` });
     });
   }
 }
@@ -639,7 +649,7 @@ function drawRoute() {
     fillZone(zone, needColor(need) + (isNow ? 'dd' : '88'), isNow ? '#fff' : null);
     const text = `${needName(need)} ${slots.map(i => slotRange(species, i)).join(', ')}`;
     labels.push({ x, y, color: needColor(need), now: isNow, text });
-    hits.push({ x, y, r: 9, at: zone, text: `${species.name}, ${text.toLowerCase()}` });
+    hits.push({ x, y, r: 9, at: zone, text: `${nameOf(species)}, ${text.toLowerCase()}` });
   }
   drawLabels(labels);
 }
