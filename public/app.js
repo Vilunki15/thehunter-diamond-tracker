@@ -1,28 +1,31 @@
 /* Diamond Tracker: draws where the herds are, and finds the places worth visiting. */
-import { AREA_RADIUS, arrival, bearing, extendAreas, findAreas, legs, SPOT_RADIUS, slotAt, spotFinder } from './places.js';
+import { arrival, bearing, findRanges, legs, SPOT_RADIUS, slotAt, spotFinder } from './places.js';
+import { TEXTS } from './texts.js';
 
 const $ = id => document.getElementById(id);
 const css = getComputedStyle(document.documentElement), color = name => css.getPropertyValue(`--${name}`).trim();
-const NEED = { eat: ['Feeding', color('eat')], drink: ['Drinking', color('drink')], rest: ['Resting', color('rest')] };
+const NEED = { eat: color('eat'), drink: color('drink'), rest: color('rest') };
 const QUALITIES = ['great', 'diamond', 'fur', 'good'];       // the best first
-const COLOR = { ...Object.fromEntries([...QUALITIES, 'you', 'outpost', 'route'].map(q => [q, color(q)])), border: color('border-line') };
+const COLOR = { ...Object.fromEntries([...QUALITIES, 'you', 'outpost', 'route'].map(q => [q, color(q)])), border: color('border-line'), area: color('accent') };
 const POINTS = { great: 10, diamond: 5, fur: 5, good: 1 };
+const MEDALS = ['great one', 'diamond', 'gold', 'silver'];   // the best first, as the server names them
 const FEW = 5, NEXT_BEST = 10;                              // fewer wanted animals than FEW: the next best can be shown too
+const CROWD = 150;                                          // more herds than this: the ordinary ones are small dots
+const PERIODS = [0, 4, 8, 12, 16, 20].map(t => [t, t + 4]);  // the day plan has the best place of each
 const TILE = 32, GRID = 256;
 const BASE = color('base'), EDGE = '#0b0e0f';
-const TABS = ['spots', 'areas', 'animals', 'herds'];
-const LEVELS = ['trivial', 'minor', 'very easy', 'easy', 'medium', 'hard', 'very hard', 'mythical', 'legendary', 'fabled'];   // the game's names for 1–10
-const DIRECTIONS = ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'];
+const TABS = ['animals', 'spots', 'herds'];
 
-let data = null, image = null, tab = 'spots', wholeDay = true;
-let selected = null, openArea = null, openSpot = null;      // openSpot is a key, see spotKey
+let T = TEXTS.en;                                           // the texts of the chosen language
+let data = null, image = null, tab = 'animals', chosen = new Set();   // chosen = the keys of the chosen species, none = all
+let mode = 'now';                                           // what the map shows: now = the hotspots at the time of the clock, plan = the best place of each time, day = the areas of the whole day
+let selected = null, openSpot = null;                       // openSpot is a key, see spotKey
 let entries = [], next = [], spare = 0, showNext = false;   // spare = how many next best animals there are to show
-let areas = [], spots = [], finders = {}, hits = [];
+let spots = [], share = 0, finders = {}, hits = [];         // spots are areas in the day mode, share = how much of the animals' time they have, in percent
 let routes = [], editing = null, pointer = null;            // a route is a list of points, editing is the number of the open one, pointer is where the mouse is
 const view = { x: 0, z: 0, scale: 0.1 };                    // the centre in metres, and pixels per metre
 const canvas = $('canvas'), g = canvas.getContext('2d');
-
-// --- helpers --------------------------------------------------------------
+const layer = document.createElement('canvas'), l = layer.getContext('2d');   // the hotspots are put together here
 
 function el(tag, attributes = {}, ...children) {
   const e = document.createElement(tag);
@@ -34,30 +37,39 @@ function el(tag, attributes = {}, ...children) {
   e.append(...children.filter(c => c !== null && c !== undefined));
   return e;
 }
-const number = (n, d = 1) => n.toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d });
+/** Draws the map once for the next picture of the screen, however many times it is asked. */
+let isDrawing = false;
+function drawSoon() {
+  if (!isDrawing) requestAnimationFrame(() => { isDrawing = false; draw(); });
+  isDrawing = true;
+}
+/** What the browser remembers. Without permission for it, things last until the page is closed. */
+const remember = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* see above */ } };
+const recall = key => { try { return JSON.parse(localStorage.getItem(key)); } catch { return null; } };
+
+const upper = text => text[0].toUpperCase() + text.slice(1);
 const clockText = t => { const m = Math.min(1439, Math.round(t * 60)); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
 const hour = () => Number($('hour').value);
-const filter = () => $('filter').value;                     // diamond, fur or the lowest percentage
+const filter = () => $('filter').value;                     // diamond, fur, gold, silver or any
 const quality = a => (a.medal === 'great one' ? 'great' : a.medal === 'diamond' ? 'diamond' : a.fur ? 'fur' : 'good');
 const bestQuality = animals => QUALITIES.find(q => animals.some(a => quality(a) === q));
 function passes(a, choice) {
-  if (a.medal === 'great one' || choice === '0') return true;
+  if (a.medal === 'great one' || choice === 'any') return true;
   if (choice === 'fur') return Boolean(a.fur);
-  return a.medal === 'diamond' || a.pct >= Number(choice);   // never true for the word 'diamond'
+  return MEDALS.includes(a.medal) && MEDALS.indexOf(a.medal) <= MEDALS.indexOf(choice);
 }
 const isWanted = a => passes(a, filter());
-const count = (n, one, many) => `${n.toLocaleString('en-GB')} ${n === 1 ? one : many}`;
-const needName = need => NEED[need]?.[0] ?? 'Unknown need';
-const needColor = need => NEED[need]?.[1] ?? '#ffffff';
-const herdName = herd => (herd.animals.length === 1 ? 'Loner' : `Herd of ${herd.animals.length}`);
+const needName = need => T.needs[need] ?? T.noNeed;
+const needColor = need => NEED[need] ?? '#ffffff';
+const herdName = herd => (herd.animals.length === 1 ? T.loner : T.herdOf(herd.animals.length));
 
-const range = (start, end) => (end - start === 24 ? 'all day' : `${Math.floor(start)}–${Math.floor(end)}`);
+const range = (start, end) => (end - start === 24 ? T.allDay : `${Math.floor(start)}–${Math.floor(end)}`);
 const slotRange = (species, i) => range(species.schedule[i].start, species.schedule[i + 1]?.start ?? 24);
 const clock = t => { const m = 5 * Math.round(12 * t); return `${Math.floor(m / 60) % 24}:${String(m % 60).padStart(2, '0')}`; };
 /** When the herd reaches the place of slot i. The birds that fly are left out, because the pace is a walking one. */
 function arrivalText(species, herd, i) {
   const times = species.recreated ? null : arrival(species.schedule, i, zoneOf(herd, (i || species.schedule.length) - 1), zoneOf(herd, i));
-  return times && `arrives about ${[...new Set(times.map(clock))].join('–')}`;
+  return times && T.arrives([...new Set(times.map(clock))].join('–'));
 }
 const slotNow = species => slotAt(species.schedule, hour());
 const isDuring = ({ start, end }, t) => (start < end ? t >= start && t < end : t >= start || t < end);
@@ -65,43 +77,48 @@ const zoneOf = (herd, i) => data.zones[herd.zones[i]];
 const zoneNow = (species, herd) => zoneOf(herd, slotNow(species));
 const zonesOf = herd => herd.zones.map(z => data.zones[z]).filter(Boolean);
 
-const direction = (dx, dz) => DIRECTIONS[Math.round(bearing({ x: 0, z: 0 }, { x: dx, z: dz }) / 45) % 8];
+const direction = (dx, dz) => Math.round(bearing({ x: 0, z: 0 }, { x: dx, z: dz }) / 45) % 8;
 function distance(p) {
   if (!data.player || !p) return '';
   const dx = p.x - data.player[0], dz = p.z - data.player[1], m = Math.hypot(dx, dz);
-  return `${m < 1000 ? `${Math.round(m / 10) * 10} m` : `${number(m / 1000)} km`} ${direction(dx, dz)}`;
-}
-function homeOf(herd) {
-  const zones = zonesOf(herd), mean = k => zones.reduce((s, z) => s + z[k], 0) / zones.length;
-  return zones.length ? { x: mean('x'), z: mean('z') } : null;
+  return `${m < 1000 ? `${Math.round(m / 10) * 10} m` : `${T.num(m / 1000)} km`} ${T.directions[direction(dx, dz)]}`;
 }
 function region(p) {
   const b = data.area, dx = (p.x - (b.x0 + b.x1) / 2) / (b.x1 - b.x0), dz = (p.z - (b.z0 + b.z1) / 2) / (b.z1 - b.z0);
-  if (Math.hypot(dx, dz) < 0.14) return 'Middle of the map';
-  const name = direction(dx, dz);
-  return name[0].toUpperCase() + name.slice(1);
+  return Math.hypot(dx, dz) < 0.14 ? T.middle : T.regions[direction(dx, dz)];
 }
 function describe(a) {
-  const medal = { 'great one': 'Great One', diamond: 'Diamond' }[a.medal] ?? (a.pct ? percent(a) : null);
-  return [medal, furText(a), levelText(a), `${number(a.kg, 2)} kg`, a.score ? `score ${number(a.score)}` : null].filter(Boolean).join(' · ');
+  return [medalText(a), furText(a), levelText(a), `${T.num(a.kg, 2)} kg`, a.score ? T.score(T.num(a.score)) : null].filter(Boolean).join(' · ');
 }
-const percent = a => `${Math.floor(a.pct)}%`;                // rounded down: 89.6 is not yet a diamond
-const furText = a => (a.fur ? `${a.fur} (1 in ${a.odds.toLocaleString('en-GB')})` : null);
+const percent = a => T.percent(Math.floor(a.pct));           // rounded down: 89.6 is not yet a diamond
+/** The medal and the place on the scale: Gold 71%. Below silver the server gives no medal. */
+function medalText(a) {
+  if (a.medal === 'great one' || a.medal === 'diamond') return T.medals[a.medal];
+  return a.pct ? `${T.medals[a.medal || 'bronze']} ${percent(a)}` : null;
+}
+const furText = a => (a.fur ? T.odds(a.fur, T.int(a.odds)) : null);
 const sexSign = a => (a.male ? '\u2642\uFE0E' : '\u2640\uFE0E');      // ♂ ♀, the last part keeps them from turning into emoji
-const sexIcon = a => { const name = a.male ? 'male' : 'female'; return el('span', { class: `sex ${name}`, role: 'img', 'aria-label': name, title: name }); };
+const sexIcon = a => { const kind = a.male ? 'male' : 'female'; return el('span', { class: `sex ${kind}`, role: 'img', 'aria-label': T[kind], title: T[kind] }); };
 const signed = a => `${sexSign(a)} ${describe(a)}`;           // for the map's hints, which are plain text
-const levelText = a => (a.level ? `level ${a.level}` : null);
+const levelText = a => (a.level ? T.level(a.level) : null);
+const levelName = n => `${T.level(n)} (${T.levels[n - 1]})`;
 const mark = a => el('span', { class: `mark ${quality(a) !== 'good' ? quality(a) : a.pct && isWanted(a) ? '' : 'plain'}` });
-const needsText = needs => { const t = needs.map(n => needName(n).toLowerCase()).join(', '); return t[0].toUpperCase() + t.slice(1); };
+const needsText = needs => upper(needs.map(n => needName(n).toLowerCase()).join(', '));
 const dot = need => el('span', { class: `dot ${need}` });
 
 // --- the wanted herds and the places --------------------------------------
 
-const chosenSpecies = () => data.species.find(s => s.key === $('species').value);
+/** The chosen species of this reserve. None means all of them. */
+const picked = () => data.species.filter(s => chosen.has(s.key));
+/** The species, if exactly one is chosen. */
+const onlyOne = () => { const list = picked(); return list.length === 1 ? list[0] : null; };
+const shownSpecies = () => { const list = picked(); return list.length ? list : data.species; };
+const isCrowd = () => filter() === 'any';
+
 function compute() {
-  const herds = (chosenSpecies() ? [chosenSpecies()] : data.species).flatMap(species => species.herds.map(herd => ({ species, herd })));
+  const herds = shownSpecies().flatMap(species => species.herds.map(herd => ({ species, herd })));
   const collect = isIn => herds.map(({ species, herd }) => ({ species, herd, animals: herd.animals.filter(isIn) })).filter(e => e.animals.length)
-    .map(e => ({ ...e, home: homeOf(e.herd), value: e.animals.reduce((s, a) => s + POINTS[quality(a)], 0) }));
+    .map(e => ({ ...e, value: e.animals.reduce((s, a) => s + POINTS[quality(a)], 0) }));
   const choose = choice => {
     const isIn = a => passes(a, choice), entries = collect(isIn);
     if (choice === 'fur' || animalCount(entries) >= FEW) return { entries, next: [] };
@@ -109,37 +126,52 @@ function compute() {
     const best = new Set(rest.sort((a, b) => b.pct - a.pct).slice(0, NEXT_BEST));
     return { entries, next: collect(a => best.has(a)).map(e => ({ ...e, value: e.animals.length, next: true })) };
   };
-  const chosen = choose(filter());
-  entries = chosen.entries; spare = animalCount(chosen.next); next = showNext ? chosen.next : [];
-  // Any animal: first the same places as with the 80% choice, so that crowds do not hide the best animals.
-  const isAny = filter() === '0', good = isAny ? choose('80') : { entries, next };
+  const result = choose(filter());
+  entries = result.entries; spare = animalCount(result.next); next = showNext ? result.next : [];
   const all = herds.flatMap(({ herd }) => herd.animals);
-  for (const o of $('filter').options) o.textContent = `${o.dataset.text} (${all.filter(a => passes(a, o.value)).length.toLocaleString('en-GB')})`;
-  areas = isAny ? extendAreas(findAreas(good.entries), entries) : findAreas([...entries, ...next]);
-  finders = { good: spotFinder(good.entries, data.zones), next: spotFinder(good.next, data.zones), all: isAny ? spotFinder(entries, data.zones) : null };
+  for (const o of $('filter').options) o.textContent = `${T.filters[o.value]} (${T.int(all.filter(a => passes(a, o.value)).length)})`;
+  const counted = withoutFlocks(entries), list = isCrowd() ? counted.map(e => ({ ...e, value: Math.sqrt(e.animals.length) })) : counted;   // ten herds of one are better than one herd of ten
+  finders = { main: spotFinder(list, data.zones), next: spotFinder(next, data.zones), ranges: () => findRanges([...list, ...next], data.zones, data.area) };
   computeSpots();
 }
+/** With all species, ordinary waterfowl would take every hotspot, and the game may create them anew anyway. */
+function withoutFlocks(list) {
+  if (picked().length) return list;
+  return list.map(e => (e.species.recreated ? { ...e, animals: e.animals.filter(a => quality(a) !== 'good') } : e)).filter(e => e.animals.length);
+}
 const animalCount = list => list.reduce((n, e) => n + e.animals.length, 0);
+
 function computeSpots() {
-  const options = { hour: wholeDay ? null : hour(), from: data.player && { x: data.player[0], z: data.player[1] } };
-  const top = s => Math.max(...s.group.map(e => e.animals[0].pct));
-  const { good, next, all } = finders;
-  spots = [...good(options), ...next(options).map(s => ({ ...s, part: 'next' })).sort((a, b) => top(b) - top(a))];
-  if (all) {
-    const n = spots.length;
-    spots = all.extend(spots, options).map((s, i) => ({ ...s, part: i < n ? 'best' : 'more' }));
+  const from = data.player && { x: data.player[0], z: data.player[1] }, { main } = finders;
+  const top = s => Math.max(...s.group.map(e => e.animals[0].pct)), asNext = list => list.map(s => ({ ...s, part: 'next' })).sort((a, b) => top(b) - top(a));
+  if (mode === 'day') {
+    const found = finders.ranges();
+    share = Math.round(100 * found.share);
+    spots = found.ranges.map(r => ({ ...r, id: 'area', start: cellKey(r) }));
+  } else if (mode === 'now') spots = [...main({ hour: hour(), from, limit: isCrowd() ? 8 : 12 }), ...asNext(finders.next({ hour: hour(), from }))];
+  else {
+    // The best place of each period, the best period first. Each herd is in one place only, so that the places differ.
+    const skip = new Set(), day = [], take = list => { for (const s of list) { day.push(s); for (const e of s.group) skip.add(e.herd); } };
+    for (let periods = PERIODS; periods.length;) {
+      const offers = periods.map(period => ({ period, spot: main({ period, from, skip, limit: 1 })[0] })).filter(o => o.spot).sort((a, b) => b.spot.value - a.spot.value);
+      if (offers.length) take([offers[0].spot]);
+      periods = offers.slice(1).map(o => o.period);
+    }
+    if (filter() === 'diamond' || filter() === 'fur') take(main({ from, skip }));   // every rare animal has a place of its own
+    spots = [...day.sort((a, b) => a.start - b.start), ...asNext(finders.next({ from }))];
   }
   if (!spots.some(s => spotKey(s) === openSpot)) openSpot = null;
 }
+const cellKey = p => `${p.x},${p.z}`;
 const spotKey = s => `${s.id}:${s.start}:${s.part ?? ''}`;
 
 function speciesList(group) {
   const names = new Map();
   for (const e of group) names.set(e.species.name, (names.get(e.species.name) ?? 0) + e.animals.length);
   const texts = [...names].sort((a, b) => b[1] - a[1]).map(([name, n]) => (n > 1 ? `${name} ×${n}` : name));
-  return texts.length > 6 ? `${texts.slice(0, 5).join(', ')} and ${texts.length - 5} more species` : texts.join(', ');
+  return texts.length > 6 ? T.moreSpecies(texts.slice(0, 5).join(', '), texts.length - 5) : texts.join(', ');
 }
-const speciesLine = group => ($('species').value ? [] : [el('br'), el('small', {}, speciesList(group))]);
+const speciesLine = group => (onlyOne() ? [] : [el('br'), el('small', {}, speciesList(group))]);
 /** The animal that the summary describes, when it is about one animal. */
 function described(group) {
   const all = group.flatMap(e => e.animals);
@@ -148,42 +180,65 @@ function described(group) {
 const summaryLine = group => { const one = described(group); return el('small', {}, one ? sexIcon(one) : null, summary(group)); };
 const summaryHint = group => { const one = described(group); return (one ? `${sexSign(one)} ` : '') + summary(group); };
 function summary(group) {
-  const all = group.flatMap(e => e.animals), n = q => all.filter(a => quality(a) === q).length;
-  const list = items => items.filter(([k]) => k).map(([k, one, many]) => count(k, one, many)).join(', ');
-  const best = [[n('great'), 'Great One', 'Great Ones'], [n('diamond'), 'diamond', 'diamonds'], [n('fur'), 'rare fur', 'rare furs']];
-  const herds = count(group.length, 'herd', 'herds');
-  const one = described(group);
-  if (one) return describe(one) + (all.length > 1 ? ` and ${count(all.length - 1, 'other', 'others')}` : '');
-  if (filter() !== '0') return `${list([...best, [n('good'), 'good one', 'good ones']])} in ${herds}`;
-  const top = all.reduce((a, b) => (b.pct > a.pct ? b : a)), medals = list(best);
-  return [`${count(all.length, 'animal', 'animals')} in ${herds}`, medals, !n('diamond') && !n('great') && top.pct ? `best ${percent(top)}` : ''].filter(Boolean).join(', ');
+  const all = group.flatMap(e => e.animals), n = q => all.filter(a => quality(a) === q).length, one = described(group);
+  if (one) return describe(one) + (all.length > 1 ? T.andMore(T.others(all.length - 1)) : '');
+  const list = items => items.filter(([k]) => k).map(([k, text]) => text(k)).join(', ');
+  const best = [[n('great'), T.greats], [n('diamond'), T.diamonds], [n('fur'), T.furs]], herds = T.herdCount(group.length);
+  if (!isCrowd()) return T.inHerds(list([...best, [n('good'), T.good[filter()] ?? T.animals]]), herds);
+  const top = all.reduce((a, b) => (b.pct > a.pct ? b : a));
+  return [T.inHerds(T.animals(all.length), herds), list(best), !n('diamond') && !n('great') && top.pct ? T.best(medalText(top)) : ''].filter(Boolean).join(', ');
+}
+
+// --- the species list -----------------------------------------------------
+
+function showPicked() {
+  const list = picked();
+  $('species').textContent = !list.length ? T.page.allSpecies : onlyOne()?.name ?? T.speciesCount(list.length);
+  $('species-all').setAttribute('aria-pressed', !list.length);
+}
+function drawSpecies() {
+  const wanted = s => s.herds.reduce((n, h) => n + h.animals.filter(isWanted).length, 0);
+  showPicked();
+  $('species-list').replaceChildren(...data.species.map(s => {
+    const box = el('input', { type: 'checkbox' }), n = wanted(s);
+    box.checked = chosen.has(s.key);
+    box.addEventListener('change', () => { if (box.checked) chosen.add(s.key); else chosen.delete(s.key); speciesChanged(); });
+    return el('label', { class: n ? '' : 'none' }, box, el('span', {}, s.name), el('small', {}, T.int(n)));
+  }));
+}
+function speciesChanged() {
+  remember(`species-${data.id}`, [...chosen]);
+  showPicked();
+  selected = null;
+  filterChanged();
+}
+function openSpecies(open) {
+  $('species-panel').hidden = !open;
+  $('species').setAttribute('aria-expanded', open);
 }
 
 // --- lists ----------------------------------------------------------------
 
-const NOTHING = 'No such animals here. Try another choice or another species.';
-
 /** How many animals of the choice there are, and the button that shows the next best ones after them. */
 function nextPart(...items) {
   if (!spare) return [];
-  const n = animalCount(entries), who = chosenSpecies()?.name, kind = filter() === 'diamond' ? count(n, 'diamond', 'diamonds') : `${count(n, 'animal', 'animals')} of ${filter()}% or better`;
-  const text = `${who ? `${who}: ` : ''}${n ? 'only ' : ''}${n ? kind : kind.replace(/^0/, 'no')} here now.${showNext ? ' The next best:' : ''}`;
-  return [el('p', { class: 'next' }, text.replace(/^[a-z]/, c => c.toUpperCase())),
-    el('button', { class: 'more', type: 'button', 'aria-expanded': showNext, on: toggleNext }, showNext ? 'Hide the next best' : `Show the next best (${spare})`), ...items];
+  const text = T.onlyHere(onlyOne()?.name, T.only[filter()](animalCount(entries)));
+  return [el('p', { class: 'next' }, upper(text) + (showNext ? ` ${T.nextBest}` : '')),
+    el('button', { class: 'more', type: 'button', 'aria-expanded': showNext, on: toggleNext }, showNext ? T.hideNext : T.showNext(spare)), ...items];
 }
 
 function animalRow({ species, herd }, a) {
   const zone = zoneNow(species, herd);
   return el('button', { class: `item animal ${selected?.herd === herd ? 'selected' : ''}`, on: () => select(species, herd) },
     el('span', { class: 'top' }, el('span', {}, mark(a), el('b', {}, species.name), sexIcon(a)), el('small', {}, distance(zone))),
-    el('small', {}, describe(a) + (zone ? '' : ' · place not known')));
+    el('small', {}, describe(a) + (zone ? '' : ` · ${T.placeUnknown}`)));
 }
 
 /** The 24-hour strip: when the wanted animals are at the spot. Colour = need, height = value. */
 function dayStrip(day) {
   const top = Math.max(...day.map(d => d.value)), at = t => `${100 * t / 24}%`;
   const bars = day.filter(d => d.value).map(d => el('i', {
-    class: d.need, title: `${range(d.start, d.end)} ${needName(d.need).toLowerCase()}, ${count(d.herds, 'herd', 'herds')}`,
+    class: d.need, title: T.stripPart(range(d.start, d.end), needName(d.need).toLowerCase(), T.herdCount(d.herds)),
     style: `left:${at(d.start)};width:${at(d.end - d.start)};height:${Math.max(25, 100 * d.value / top)}%`,
   }));
   return el('span', { class: 'day' },
@@ -192,87 +247,71 @@ function dayStrip(day) {
 }
 
 function spotItems() {
-  const choice = (text, day) => el('button', { type: 'button', 'aria-pressed': wholeDay === day, on: () => { wholeDay = day; computeSpots(); update(); } }, text);
-  const items = [el('div', { class: 'choice' }, choice('Best of the whole day', true), choice(`At ${clockText(hour())}`, false))];
-  const all = [...entries, ...next], lost = all.length && !all.some(e => e.home);
-  if (lost || spots.length || !spare) items.push(el('p', {}, lost ? 'The game does not tell where these animals live.'
-    : !spots.length ? NOTHING
-      : `Each spot has its animals within ${SPOT_RADIUS} m. They start walking there when the hours begin, so allow them a moment.`));
-  const heading = { best: 'The best animals:', more: 'The most other animals:' };
+  const all = [...entries, ...next], lost = all.length && !all.some(e => zonesOf(e.herd).length), items = [];
+  const help = { now: () => T.spotsNow(clockText(hour()), isCrowd()), plan: () => T.spotsPlan, day: () => T.rangesHelp(share) };
+  if (lost || spots.length || !spare) items.push(el('p', {}, lost ? T.noPlaces : !spots.length ? T.nothing : help[mode]()));
+  if (mode === 'day' && spots.length && withoutFlocks(all).length <= CROWD) items.push(el('p', {}, T.dayDots));
+  if (withoutFlocks(entries).length < entries.length) items.push(el('p', {}, T.waterfowlOut));
   spots.forEach((s, i) => {
     const key = spotKey(s), open = openSpot === key;
     if (s.part === 'next' && spots[i - 1]?.part !== 'next') items.push(...nextPart());
-    if (heading[s.part] && s.part !== spots[i - 1]?.part) items.push(el('p', { class: 'next' }, heading[s.part]));
+    const title = mode === 'day' ? [region(s)] : [range(s.start, s.end), ' ', ...s.needs.slice(0, 2).map(dot), needsText(s.needs.slice(0, 2))];
     items.push(el('div', { class: 'place' },
       el('button', { class: `item ${open ? 'selected' : ''}`, 'aria-expanded': open, on: () => toggleSpot(key) },
-        el('span', { class: 'top' },
-          el('b', {}, el('span', { class: 'number' }, String(i + 1)), range(s.start, s.end), ' ', ...s.needs.map(dot), needsText(s.needs)),
-          el('small', {}, distance(s))),
+        el('span', { class: 'top' }, el('b', {}, el('span', { class: 'number' }, String(i + 1)), ...title), el('small', {}, distance(s))),
         summaryLine(s.group), ...speciesLine(s.group),
-        dayStrip(s.day)),
+        s.day ? dayStrip(s.day) : null),
       ...(open ? s.group.flatMap(e => e.animals.map(a => animalRow(e, a))) : [])));
   });
   if (!spots.some(s => s.part === 'next')) items.push(...nextPart());
   return items;
 }
 
-function areaItems() {
-  const items = areas.length || !spare ? [] : nextPart();
-  if (areas.length || !spare) items.push(el('p', {}, areas.length
-    ? `Best first. A Great One is worth 10 points, a diamond or a rare fur 5 and any other animal 1.${next.length ? ' The next best animals are included.' : ''}${filter() === '0' ? ' The areas of the best animals come first, and then the ones with the most animals.' : ''}`
-    : NOTHING));
-  areas.forEach((a, i) => {
-    const open = openArea === i;
-    items.push(el('div', { class: 'place' },
-      el('button', { class: `item ${open ? 'selected' : ''}`, 'aria-expanded': open, on: () => toggleArea(i) },
-        el('span', { class: 'top' }, el('b', {}, el('span', { class: 'number' }, String(i + 1)), region(a)), el('small', {}, distance(a))),
-        summaryLine(a.group), ...speciesLine(a.group)),
-      ...(open ? a.group.flatMap(e => e.animals.map(x => animalRow(e, x))) : [])));
-  });
-  if (areas.length) items.push(...nextPart());
-  return items;
+/** The medal scale: where each medal begins, in percent. */
+function scale() {
+  const parts = [['bronze', 0], ['silver', 20], ['gold', 60], ['diamond', 90]];
+  return el('div', { class: 'scale' }, el('div', {}, ...parts.map(([medal, from], i) => el('span', { class: medal, style: `flex:${(parts[i + 1]?.[1] ?? 100) - from}` }, medal === 'diamond' ? '◆' : T.medals[medal]))),
+    el('div', {}, ...parts.map(([medal, from], i) => el('small', { style: `flex:${(parts[i + 1]?.[1] ?? 100) - from}` }, medal === 'diamond' ? T.percent(from) : String(from)))),
+    el('small', {}, T.scaleHelp));
 }
-
 function animalItems() {
   const LIMIT = 300;
   const sorted = list => list.flatMap(e => e.animals.map(a => ({ e, a })))
     .sort((p, q) => (q.a.medal === 'great one') - (p.a.medal === 'great one') || q.a.pct - p.a.pct || q.a.kg - p.a.kg);
-  const rows = sorted(entries), species = chosenSpecies(), toRow = r => animalRow(r.e, r.a);
-  const scale = species ? `A diamond needs a score of ${number(species.diamondScore, 2)}.${species.topLevel ? ` The highest level is ${species.topLevel} (${LEVELS[species.topLevel - 1]}).` : ''}` : 'The percentage is the place on the species\' own medal scale.';
-  const text = !rows.length && !spare ? NOTHING
-    : `${count(rows.length, 'animal', 'animals')}${rows.length > LIMIT ? `, the best ${LIMIT} shown` : ''}. ${scale}`;
-  return [el('p', {}, text), ...rows.slice(0, LIMIT).map(toRow), ...nextPart(...sorted(next).map(toRow))];
+  const rows = sorted(entries), species = onlyOne(), toRow = r => animalRow(r.e, r.a);
+  const text = !rows.length && !spare ? T.nothing : [T.shown(rows.length, LIMIT), species ? T.diamondNeeds(T.num(species.diamondScore, 2), species.topLevel && `${species.topLevel} (${T.levels[species.topLevel - 1]})`) : ''].join(' ');
+  return [scale(), el('p', {}, text), ...rows.slice(0, LIMIT).map(toRow), ...nextPart(...sorted(next).map(toRow))];
 }
 
 function herdItems() {
-  const species = chosenSpecies();
-  if (!species) return [el('p', {}, 'Choose a species above to see all of its herds.')];
-  const loners = species.herds.filter(h => h.animals.length === 1).length;
-  const herds = [...species.herds].sort((a, b) => b.animals[0].pct - a.animals[0].pct || b.animals.length - a.animals.length);
-  return [el('p', {}, `${count(species.herds.length, 'herd', 'herds')}, of which ${count(loners, 'loner', 'loners')}. Best first.`),
-    ...herds.map(herd => {
+  const list = picked(), one = onlyOne();
+  if (!list.length) return [el('p', {}, T.chooseSpecies)];
+  const herds = list.flatMap(species => species.herds.map(herd => ({ species, herd })));
+  herds.sort((a, b) => b.herd.animals[0].pct - a.herd.animals[0].pct || b.herd.animals.length - a.herd.animals.length);
+  return [el('p', {}, T.herdsHelp(T.herdCount(herds.length), T.loners(herds.filter(({ herd }) => herd.animals.length === 1).length))),
+    ...herds.map(({ species, herd }) => {
       const a = herd.animals[0], furs = herd.animals.filter(x => x.fur && x !== a).map(x => el('small', { class: 'line' }, mark(x), sexIcon(x), describe(x)));
       return el('button', { class: `item ${selected?.herd === herd ? 'selected' : ''}`, on: () => select(species, herd) },
-        el('span', { class: 'top' }, el('span', {}, mark(a), el('b', {}, herdName(herd)), herd.animals.length === 1 ? sexIcon(a) : ''), el('small', {}, distance(zoneNow(species, herd)))),
-        el('small', {}, ...(a.pct || a.medal ? ['Best: ', herd.animals.length > 1 ? sexIcon(a) : null, describe(a)] : [`Heaviest: ${number(Math.max(...herd.animals.map(x => x.kg)))} kg`])), ...furs);
+        el('span', { class: 'top' }, el('span', {}, mark(a), el('b', {}, one ? herdName(herd) : `${species.name}, ${herdName(herd).toLowerCase()}`), herd.animals.length === 1 ? sexIcon(a) : ''), el('small', {}, distance(zoneNow(species, herd)))),
+        el('small', {}, ...(a.pct || a.medal ? [T.bestOne, herd.animals.length > 1 ? sexIcon(a) : null, describe(a)] : [T.heaviest(T.num(Math.max(...herd.animals.map(x => x.kg))))])), ...furs);
     })];
 }
 
 const note = text => el('p', { class: 'note' }, text);
-const notes = species => (species?.recreated ? [note('The game may create the waterfowl herds anew when the reserve loads.')] : []);
+const notes = species => (species?.recreated ? [note(T.waterfowl)] : []);
 
 /** Species whose saved herds the game no longer uses. */
 function updateNotes() {
   const { replaced, added } = data, notes = [];
-  if (replaced.length) notes.push(note(`Not shown: ${replaced.map(r => `${r.name} (${r.animals.toLocaleString('en-GB')})`).join(', ')}. A game update changed them after this save, so the game replaces these animals when you next play here.`));
-  if (added.length) notes.push(note(`New here after a game update: ${added.join(', ')}. Play here once to see the herds.`));
+  if (replaced.length) notes.push(note(T.replaced(replaced.map(r => `${r.name} (${T.int(r.animals)})`).join(', '))));
+  if (added.length) notes.push(note(T.added(added.join(', '))));
   return notes;
 }
 
 function drawList() {
   const list = $('list'), scroll = list.scrollTop;
-  const items = { spots: spotItems, areas: areaItems, animals: animalItems, herds: herdItems }[tab]();
-  list.replaceChildren(...(chosenSpecies() ? notes(chosenSpecies()) : updateNotes()), ...items);
+  const items = { spots: spotItems, animals: animalItems, herds: herdItems }[tab]();
+  list.replaceChildren(...(onlyOne() ? notes(onlyOne()) : updateNotes()), ...items);
   list.scrollTop = scroll;
 }
 
@@ -289,34 +328,32 @@ function drawHerd() {
       if (slots.length) others.push({ other, text: `${herdName(other).toLowerCase()}, ${slots.map(k => slotRange(species, k)).join(', ')}` });
     }
     return el('tr', { class: i === now ? 'now' : '' }, el('td', {}, slotRange(species, i)), el('td', {}, needName(slot.need)),
-      el('td', {}, zone ? distance(zone) || 'on the map' : 'place not known', arrives ? el('div', { class: 'dim' }, arrives) : null,
-        zone?.found ? el('div', { class: 'dim' }, 'you have found this') : null,
-        ...others.map(o => el('div', { class: 'dim' }, 'also ', el('button', { class: 'link', type: 'button', on: () => select(species, o.other) }, o.text)))));
+      el('td', {}, zone ? distance(zone) || T.onMap : T.placeUnknown, arrives ? el('div', { class: 'dim' }, arrives) : null,
+        zone?.found ? el('div', { class: 'dim' }, T.found) : null,
+        ...others.map(o => el('div', { class: 'dim' }, T.also, el('button', { class: 'link', type: 'button', on: () => select(species, o.other) }, o.text)))));
   });
   panel.replaceChildren(
-    el('button', { class: 'close', type: 'button', 'aria-label': 'Close', on: () => select(null) }, '×'),
+    el('button', { class: 'close', type: 'button', 'aria-label': T.page.close, on: () => select(null) }, '×'),
     el('h2', {}, species.name), el('div', { class: 'dim' }, herdName(herd)), ...notes(species),
-    el('h3', {}, 'Places through the day'), el('table', {}, el('tbody', {}, ...rows)),
-    el('h3', {}, 'Animals'), el('table', {}, el('tbody', {}, ...herd.animals.map(a => el('tr', {},
-      el('td', {}, mark(a), sexIcon(a), a.level ? `level ${a.level} (${LEVELS[a.level - 1]})` : '', a.atypical ? el('div', { class: 'dim' }, 'non-typical') : null, a.fur ? el('div', { class: 'dim' }, furText(a)) : null), el('td', { class: 'right' }, `${number(a.kg, 2)} kg`),
-      el('td', { class: 'right' }, a.score ? number(a.score) : ''), el('td', { class: 'right' }, a.medal === 'great one' ? 'GO' : a.pct ? percent(a) : ''))))));
+    el('h3', {}, T.placesOfDay), el('table', {}, el('tbody', {}, ...rows)),
+    el('h3', {}, T.animalsTitle), el('table', {}, el('tbody', {}, ...herd.animals.map(a => el('tr', {},
+      el('td', {}, mark(a), sexIcon(a), a.level ? levelName(a.level) : '', a.atypical ? el('div', { class: 'dim' }, T.nonTypical) : null, a.fur ? el('div', { class: 'dim' }, furText(a)) : null), el('td', { class: 'right' }, `${T.num(a.kg, 2)} kg`),
+      el('td', { class: 'right' }, a.score ? T.num(a.score) : ''), el('td', { class: 'right', title: T.scaleHelp }, a.medal === 'great one' ? 'GO' : a.pct ? percent(a) : ''))))));
 }
 
-const CHANGE = { harvested: 'Harvested', gone: 'Gone', new: 'New' };
-const CHANGE_HELP = { gone: 'No longer in the save, and not in your hunting log', new: 'New in the save' };
 const findHerd = (key, route) => { const species = data.species.find(s => s.key === key), herd = species?.herds.find(h => h.zones.join() === route.join()); return herd && { species, herd }; };
 const changeKey = c => [c.species, c.animal.kg, c.animal.score, c.kind].join();
 function timeText(seconds) {
-  const t = new Date(seconds * 1000), isToday = t.toDateString() === new Date().toDateString();
-  return t.toLocaleString('en-GB', { hour: '2-digit', minute: '2-digit', ...(isToday ? {} : { day: 'numeric', month: 'short' }) });
+  const t = new Date(seconds * 1000);
+  return T.when(t, t.toDateString() === new Date().toDateString());
 }
 /** The live feed. The changes that were not in the `old` one flash for a moment. */
 function drawFeed(old) {
   const known = old && new Set(old.map(changeKey)), feed = data.feed ?? [];
-  $('feed-list').replaceChildren(...(feed.length ? [] : [el('p', {}, 'New, lost and harvested animals appear here when the game saves.')]), ...feed.map(c => {
+  $('feed-list').replaceChildren(...(feed.length ? [] : [el('p', {}, T.noChanges)]), ...feed.map(c => {
     const at = findHerd(c.species, c.route), a = c.animal;
-    return el(at ? 'button' : 'div', { class: `item ${known && !known.has(changeKey(c)) ? 'fresh' : ''}`, title: [CHANGE_HELP[c.kind], at && 'Click to see the herd'].filter(Boolean).join('. '), on: () => at && select(at.species, at.herd) },
-      el('span', { class: 'top' }, el('span', {}, mark(a), el('b', {}, c.name), sexIcon(a)), el('small', {}, el('span', { class: c.kind }, CHANGE[c.kind] + (c.medal ? `: ${c.medal}` : '')), ` ${timeText(c.at)}`)),
+    return el(at ? 'button' : 'div', { class: `item ${known && !known.has(changeKey(c)) ? 'fresh' : ''}`, title: [T.changeHelp[c.kind], at && T.seeHerd].filter(Boolean).join('. '), on: () => at && select(at.species, at.herd) },
+      el('span', { class: 'top' }, el('span', {}, mark(a), el('b', {}, c.name), sexIcon(a)), el('small', {}, el('span', { class: c.kind }, T.changes[c.kind] + (c.medal ? `: ${T.medals[c.medal]}` : '')), ` ${timeText(c.at)}`)),
       el('small', {}, describe(a)));
   }));
 }
@@ -329,31 +366,43 @@ function select(species, herd) {
   update();
 }
 const fitCircle = (p, r, max) => fit([{ x: p.x - r, z: p.z - r }, { x: p.x + r, z: p.z + r }], 0.9, max);
-function toggleArea(i) {
-  openArea = openArea === i ? null : i;
-  selected = null;
-  if (openArea !== null) fitCircle(areas[i], AREA_RADIUS * 1.6, 0.35);
-  update();
-}
+/** Opens a hotspot or an area, from the list or from the map. */
 function toggleSpot(key) {
+  const spot = spots.find(s => spotKey(s) === key);
+  if (tab !== 'spots') showTab('spots');
   openSpot = openSpot === key ? null : key;
   selected = null;
-  const spot = spots.find(s => spotKey(s) === openSpot);
-  if (spot) {
+  if (openSpot && spot.rings) fit(spot.rings.flat(), 0.7, 0.5);
+  else if (openSpot) {
     if (!isDuring(spot, hour())) setHour(spot.start);     // the map shows the animals at the spot
-    fitCircle(spot, SPOT_RADIUS * 2.5, 0.5);
+    fitCircle(spot, SPOT_RADIUS * 3, 0.5);
   }
   update();
+  document.querySelector('.place .selected')?.scrollIntoView({ block: 'nearest' });
 }
 function setHour(t) {
   $('hour').value = t;
   $('hour-text').textContent = clockText(hour());
+  drawMode();
+}
+function drawMode() {
+  $('mode').replaceChildren(...Object.entries(T.modes).map(([name, text]) => el('button', { type: 'button', 'aria-pressed': mode === name, title: T.modeHelp[name], on: () => { setMode(name); if (data) update(); } }, text(clockText(hour())))));
+}
+function setMode(name) {
+  mode = name; openSpot = null; selected = null;
+  drawMode();
+  if (data) computeSpots();
 }
 const useGameClock = () => setHour(data?.clock ?? 12);
 function hourChanged() {
   if (!data) return;
-  if (!wholeDay) computeSpots();
+  if (mode === 'now') computeSpots(); else setMode('now');   // who moves the clock wants to see that hour
   update();
+}
+function showTab(name) {
+  tab = name;
+  for (const t of TABS) $(`t-${t}`).setAttribute('aria-selected', t === name);
+  $('list').scrollTop = 0;
 }
 function update() { drawList(); drawHerd(); draw(); }
 
@@ -414,39 +463,100 @@ function drawLabels(labels) {
   }
 }
 
-/** The numbered circles of the open tab: spots or areas. */
+/** The numbered places on the map: the hotspots, or the areas of the whole day. */
 function places() {
-  if (tab === 'spots') return spots.map((s, i) => ({
-    ...s, radius: SPOT_RADIUS, color: needColor(s.needs[0]), strength: 0.22, open: openSpot === spotKey(s), hit: { spot: spotKey(s) },
-    label: wholeDay ? range(s.start, s.end) : null,
-    text: `Spot ${i + 1}: ${needsText(s.needs)} ${range(s.start, s.end)}\n${summaryHint(s.group)}\n${speciesList(s.group)}`,
-  }));
-  const top = Math.max(...areas.map(a => a.value));
-  return areas.map((a, i) => ({
-    ...a, radius: AREA_RADIUS + 250, color: '#e8a33d', strength: 0.10 + 0.22 * a.value / top, open: openArea === i, hit: { area: i },
-    text: `Area ${i + 1}: ${summaryHint(a.group)}\n${speciesList(a.group)}`,
+  return spots.map((s, i) => ({
+    ...s, places: s.places ?? [], radius: SPOT_RADIUS, color: s.rings ? COLOR.area : needColor(s.needs[0]), open: openSpot === spotKey(s), hit: { spot: spotKey(s) },
+    label: s.rings ? null : range(s.start, s.end), path: s.rings ? ringPath(s.rings) : null,
+    text: () => [s.rings ? T.area(i + 1, region(s)) : T.hotspot(i + 1, needsText(s.needs.slice(0, 2)), range(s.start, s.end)), summaryHint(s.group), speciesList(s.group), T.clickHotspot].join('\n'),
   }));
 }
-function drawCircle(p) {
-  const [x, y] = toScreen(p);
-  g.beginPath(); g.arc(x, y, p.radius * view.scale, 0, 7);
-  g.globalAlpha = p.strength; g.fillStyle = p.color; g.fill(); g.globalAlpha = 1;
-  g.strokeStyle = p.open ? '#fff' : p.color; g.lineWidth = p.open ? 2.5 : 1.5; g.stroke();
+function ringPath(rings) {
+  const path = new Path2D();
+  for (const ring of rings) { ring.forEach((p, i) => { const [x, y] = toScreen(p); if (i) path.lineTo(x, y); else path.moveTo(x, y); }); path.closePath(); }
+  return path;
+}
+const radiusOf = p => Math.max(p.radius * view.scale, 22);
+/** The shape of a place on the layer: the outline of an area, or a circle that reaches out to every place where the herds of the hotspot are. */
+function blob(p, color, grow = 0) {
+  const [x, y] = toScreen(p), r = radiusOf(p) + grow;
+  l.fillStyle = l.strokeStyle = color;
+  if (p.path) {
+    l.fill(p.path);
+    if (grow > 0) { l.lineJoin = 'round'; l.lineWidth = 2 * grow; l.stroke(p.path); }
+    return;
+  }
+  l.beginPath(); l.arc(x, y, r, 0, 7); l.fill();
+  l.beginPath(); l.lineCap = 'round'; l.lineWidth = Math.max(1, 1.3 * (r - grow) + 2 * grow);
+  for (const q of p.places) { l.moveTo(x, y); l.lineTo(...toScreen(q)); }
+  l.stroke();
+}
+/** Highlights the places: everything else gets darker, and each place has a bright line with a dark edge around it. */
+function drawPlaces(shown, w, h) {
+  if (!shown.length) return;
+  const onMap = (opacity, paint) => {
+    l.save(); paint(); l.restore();
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = opacity; g.drawImage(layer, 0, 0); g.restore();
+    l.clearRect(0, 0, w, h);
+  };
+  const clip = () => { if (mode === 'day' && data.border) l.clip(borderPath()); };   // the areas end at the border
+  onMap(0.4, () => { clip(); shown.forEach(p => blob(p, p.color)); });
+  onMap(1, () => {
+    l.fillStyle = '#0b0e0f70'; l.fillRect(0, 0, w, h);
+    clip();
+    shown.forEach(p => blob(p, EDGE, 6));
+    shown.forEach(p => blob(p, p.open ? '#fff' : p.color, 2.5));
+    l.globalCompositeOperation = 'destination-out';
+    shown.forEach(p => blob(p, '#000', -1));
+  });
+  for (const p of shown) { const [x, y] = toScreen(p); hits.push({ x, y, r: radiusOf(p), path: p.path, text: p.text, ...p.hit }); }
 }
 function drawNumber(p, i) {
-  const [x, y0] = toScreen(p), r = p.radius * view.scale;
-  const y = hits.some(h => h.entry && Math.hypot(h.x - x, h.y - (y0 - r)) < 19) ? y0 + r : y0 - r;   // not over a herd's marker
+  const [cx, cy] = toScreen(p), r = radiusOf(p), sides = (p.path ? [[0, 0], [0, -28], [0, 28]] : [[0, -r], [0, r], [-r, 0], [r, 0]]).map(([dx, dy]) => [cx + dx, cy + dy]);
+  const [x, y] = sides.find(side => !hits.some(h => (h.big || h.badge) && near(side, [h.x, h.y], h.badge ? 28 : 19))) ?? sides[0];   // not over a marker or another number
   p.badge = { x, y };
-  g.beginPath(); g.arc(x, y, 12, 0, 7); g.fillStyle = '#e8a33d'; g.fill();
-  g.fillStyle = '#1b1405'; g.font = '700 13px "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.beginPath(); g.arc(x, y, 13, 0, 7); g.fillStyle = '#e8a33d'; g.fill(); g.strokeStyle = EDGE; g.lineWidth = 2.5; g.stroke();
+  g.fillStyle = '#1b1405'; g.font = '700 14px "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillText(i + 1, x, y + 1); g.textAlign = 'left';
-  hits.push({ x, y, r: 13, text: p.text, at: p, ...p.hit });
+  hits.push({ x, y, r: 14, badge: true, text: p.text, at: p, ...p.hit });
+}
+/** The herds at the time of the clock. In a crowd the ordinary ones are small, until you zoom in. */
+function drawHerds() {
+  const list = [...entries, ...next].sort((a, b) => a.value - b.value), isBig = e => bestQuality(e.animals) !== 'good' || list.length <= CROWD;
+  const small = Math.max(1.8, Math.min(5.5, 14 * view.scale)), shade = Math.min(1, 0.45 + view.scale);
+  for (const e of [...list.filter(e => !isBig(e)), ...list.filter(isBig)]) {
+    const zone = zoneNow(e.species, e.herd), i = slotNow(e.species), big = isBig(e);
+    if (!zone || selected?.herd === e.herd) continue;
+    const [x, y] = toScreen(zone), r = big ? 5.5 : small;
+    if (x < -9 || y < -9 || x > canvas.clientWidth + 9 || y > canvas.clientHeight + 9) continue;
+    g.globalAlpha = selected ? 0.45 : big ? 1 : shade;
+    if (r > 3) shape(x, y, bestQuality(e.animals), r);
+    else { g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = COLOR.good; g.fill(); }
+    g.globalAlpha = 1;
+    hits.push({ x, y, r: r + 4, big, entry: e, at: zone, text: () => herdHint(e, i) });
+  }
+}
+/** What the map tells about a herd under the mouse. There are over a thousand herds, so each text is made only when it is needed. */
+function herdHint(e, i) {
+  const best = e.animals.slice(0, 8).map(signed), more = e.animals.length - best.length;
+  return [`${e.species.name}, ${herdName(e.herd).toLowerCase()}`, ...best, ...(more ? [T.andMore(T.others(more)).trim()] : []), `${needName(e.species.schedule[i].need)} ${slotRange(e.species, i)}`].join('\n');
+}
+const textOf = hit => (typeof hit.text === 'function' ? hit.text() : hit.text);
+/** All the places of the day, each in the colour of what the herd does there. */
+function drawDayPlaces() {
+  const list = withoutFlocks([...entries, ...next]);
+  if (list.length > CROWD) return;
+  for (const need of Object.keys(NEED)) {
+    g.beginPath();
+    for (const e of list) e.herd.zones.forEach((z, i) => { if (data.zones[z] && e.species.schedule[i].need === need) { const [x, y] = toScreen(data.zones[z]); g.moveTo(x + 4, y); g.arc(x, y, 4, 0, 7); } });
+    g.fillStyle = NEED[need]; g.strokeStyle = EDGE; g.lineWidth = 2; g.stroke(); g.fill();
+  }
 }
 
 function draw() {
   const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
-  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (const c of [canvas, layer]) if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); l.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.fillStyle = BASE; g.fillRect(0, 0, w, h);
   hits = [];
   if (!data) return;
@@ -454,37 +564,36 @@ function draw() {
     const b = data.image, [x, y] = toScreen({ x: b.x0, z: b.z0 });
     g.globalAlpha = 0.72; g.drawImage(image, x, y, (b.x1 - b.x0) * view.scale, (b.z1 - b.z0) * view.scale); g.globalAlpha = 1;
   }
+  const shown = $('l-places').checked && !selected ? places() : [];
+  drawPlaces(shown, w, h);
   if ($('l-border').checked && data.border) drawBorder(w, h);
   if ($('l-found').checked) drawFound();
-  const shown = $('l-places').checked && !selected ? places() : [];
-  shown.forEach(drawCircle);
-  const spot = shown.length && tab === 'spots' ? spots.find(s => spotKey(s) === openSpot) : null;
+  const spot = shown.length && mode !== 'day' ? spots.find(s => spotKey(s) === openSpot) : null;
   if (spot) for (const e of spot.group) {
     const i = slotAt(e.species.schedule, spot.start), zone = zoneOf(e.herd, i);
     if (zone) fillZone(zone, needColor(e.species.schedule[i].need) + '88');
   }
   if ($('l-outposts').checked) drawOutposts();
   if (selected) drawRoute();
-  if ($('l-markers').checked) for (const e of [...entries, ...next].sort((a, b) => a.value - b.value)) {
-    const zone = zoneNow(e.species, e.herd), i = slotNow(e.species);
-    if (!zone || selected?.herd === e.herd) continue;
-    const [x, y] = toScreen(zone), best = e.animals.slice(0, 8).map(signed), more = e.animals.length - best.length;
-    g.globalAlpha = selected ? 0.45 : 1; shape(x, y, bestQuality(e.animals), 5.5); g.globalAlpha = 1;
-    hits.push({ x, y, r: 10, entry: e, at: zone, text: [`${e.species.name}, ${herdName(e.herd).toLowerCase()}`, ...best, ...(more ? [`and ${more} more`] : []), `${needName(e.species.schedule[i].need)} ${slotRange(e.species, i)}`].join('\n') });
-  }
+  if ($('l-markers').checked && mode === 'day' && !selected) drawDayPlaces();
+  else if ($('l-markers').checked && (mode === 'now' || openSpot || selected)) drawHerds();   // the places of the day plan are from different hours
   shown.forEach(drawNumber);
-  drawLabels(shown.filter(p => p.label).map(p => ({ ...p.badge, gap: 15, text: p.label, color: p.color })));
+  drawLabels(shown.filter(p => p.label).map(p => ({ ...p.badge, gap: 17, text: p.label, color: p.color, now: p.open })));
   if (data.player) {
     const [x, y] = toScreen({ x: data.player[0], z: data.player[1] });
-    shape(x, y, 'you', 6); hits.push({ x, y, r: 9, text: 'You (the last saved position)', at: { x: data.player[0], z: data.player[1] }, name: 'You' });
+    shape(x, y, 'you', 6); hits.push({ x, y, r: 9, text: T.youHint, at: { x: data.player[0], z: data.player[1] }, name: T.you });
   }
   drawRoutes();
 }
-/** The border line, with everything outside it darker. */
-function drawBorder(w, h) {
-  const line = new Path2D(), outside = new Path2D();
+function borderPath() {
+  const line = new Path2D();
   for (const p of data.border) line.lineTo(...toScreen(p));
   line.closePath();
+  return line;
+}
+/** The border line, with everything outside it darker. */
+function drawBorder(w, h) {
+  const line = borderPath(), outside = new Path2D();
   outside.addPath(line); outside.rect(0, 0, w, h);
   g.fillStyle = '#0b0e0f99'; g.fill(outside, 'evenodd');
   g.lineJoin = 'round';
@@ -494,27 +603,26 @@ function drawBorder(w, h) {
     const [x, y] = toScreen(p), cross = new Path2D(`M${x - 5} ${y - 5}l10 10m0 -10l-10 10`);
     g.strokeStyle = EDGE; g.lineWidth = 6; g.stroke(cross);
     g.strokeStyle = COLOR.border; g.lineWidth = 2.5; g.stroke(cross);
-    hits.push({ x, y, r: 10, text: p.text });
+    hits.push({ x, y, r: 10, text: T.server[p.text] ?? p.text });
   }
 }
 function drawOutposts() {
   for (const o of data.outposts) {
     const [x, y] = toScreen(o), closed = o.visited === false;
     shape(x, y, 'outpost', 5, closed);
-    hits.push({ x, y, r: 9, at: o, text: [o.name, closed ? 'You have not visited this yet' : '', distance(o)].filter(Boolean).join('\n') });
+    hits.push({ x, y, r: 9, at: o, text: [o.name, closed ? T.notVisited : '', distance(o)].filter(Boolean).join('\n') });
   }
 }
 function drawFound() {
   const seen = new Set();
-  for (const species of data.species) {
-    if ($('species').value && species.key !== $('species').value) continue;
+  for (const species of shownSpecies()) {
     for (const herd of species.herds) herd.zones.forEach((z, i) => {
       const zone = data.zones[z], { need } = species.schedule[i];
       if (!zone?.found || seen.has(z)) return;
       seen.add(z);
       fillZone(zone, needColor(need) + '66');
       const [x, y] = toScreen(zone);
-      hits.push({ x, y, r: 9, at: zone, text: `A zone you have found\n${species.name}, ${needName(need).toLowerCase()} ${slotRange(species, i)}` });
+      hits.push({ x, y, r: 9, at: zone, text: `${T.foundZone}\n${species.name}, ${needName(need).toLowerCase()} ${slotRange(species, i)}` });
     });
   }
 }
@@ -539,7 +647,7 @@ function drawRoute() {
 // --- measured routes ------------------------------------------------------
 
 const letter = i => (i < 26 ? String.fromCharCode(65 + i) : String(i + 1));
-const metres = m => (Math.round(m) < 1000 ? `${Math.round(m)} m` : `${number(m / 1000, 2)} km`);
+const metres = m => (Math.round(m) < 1000 ? `${Math.round(m)} m` : `${T.num(m / 1000, 2)} km`);
 const degrees = d => `${Math.round(d) % 360}°`;
 const lengthOf = points => legs(points).reduce((sum, leg) => sum + leg.length, 0);
 const near = (a, b, r) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= r;
@@ -548,11 +656,11 @@ const near = (a, b, r) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= r;
 const routesKey = () => `routes-${data.id}`;
 function loadRoutes() {
   editing = pointer = null;
-  try { routes = JSON.parse(localStorage.getItem(routesKey())) ?? []; } catch { routes = []; }
+  routes = recall(routesKey()) ?? [];
   drawRouteList();
 }
 function routesChanged() {
-  try { localStorage.setItem(routesKey(), JSON.stringify(routes.filter(r => r.length > 1))); } catch { /* then they last until the page is closed */ }
+  remember(routesKey(), routes.filter(r => r.length > 1));
   drawRouteList(); draw();
 }
 function editRoute(i) {
@@ -567,7 +675,7 @@ function removePoint(i) { if (routes[editing].length) { routes[editing].splice(i
 /** The point under the mouse: the exact place of an outpost, a herd, a spot or you, or else just the ground. */
 function pointAt(x, y) {
   const hit = hits.findLast(h => h.at && Math.hypot(h.x - x, h.y - y) <= h.r), { x: wx, z: wz } = hit?.at ?? toWorld(x, y);
-  return { x: Math.round(wx * 10) / 10, z: Math.round(wz * 10) / 10, ...(hit && { name: hit.name ?? hit.text.split('\n')[0] }) };
+  return { x: Math.round(wx * 10) / 10, z: Math.round(wz * 10) / 10, ...(hit && { name: hit.name ?? textOf(hit).split('\n')[0] }) };
 }
 /** The part of the open route under the mouse: { point } or { line }, or nothing. */
 function partAt(x, y) {
@@ -596,11 +704,11 @@ function dragRoute(x, y) {
 }
 function routeHint(x, y) {
   const route = routes[editing], part = partAt(x, y);
-  if (part?.point !== undefined) return [`${letter(part.point)}${route[part.point].name ? `: ${route[part.point].name}` : ''}`, 'Drag to move, right-click to remove'].join('\n');
+  if (part?.point !== undefined) return [`${letter(part.point)}${route[part.point].name ? `: ${route[part.point].name}` : ''}`, T.dragPoint].join('\n');
   const p = pointAt(x, y);
-  if (!route.length) return [p.name, 'Click to start here'].filter(Boolean).join('\n');
+  if (!route.length) return [p.name, T.startHere].filter(Boolean).join('\n');
   const [leg] = legs([route.at(-1), p]);
-  return [p.name, `${metres(leg.length)} · ${degrees(leg.bearing)}`, route.length > 1 ? `Total ${metres(lengthOf(route) + leg.length)}` : null].filter(Boolean).join('\n');
+  return [p.name, `${metres(leg.length)} · ${degrees(leg.bearing)}`, route.length > 1 ? T.total(metres(lengthOf(route) + leg.length)) : null].filter(Boolean).join('\n');
 }
 
 function drawRouteList() {
@@ -609,19 +717,19 @@ function drawRouteList() {
   canvas.classList.toggle('measuring', Boolean(open));
   if (!open) {
     panel.replaceChildren(...routes.map((r, i) => el('div', { class: 'point' },
-      button(`Route ${i + 1}`, () => editRoute(i), { class: 'grow', title: 'Show and change' }), el('span', { class: 'far' }, metres(lengthOf(r))),
-      button('×', () => deleteRoute(i), { class: 'x', 'aria-label': `Delete route ${i + 1}`, title: 'Delete' }))),
-    button(routes.length ? 'New route' : 'Measure a route', () => editRoute(routes.push([]) - 1)));
+      button(T.route(i + 1), () => editRoute(i), { class: 'grow', title: T.showRoute }), el('span', { class: 'far' }, metres(lengthOf(r))),
+      button('×', () => deleteRoute(i), { class: 'x', 'aria-label': T.deleteRoute(i + 1), title: T.delete }))),
+    button(routes.length ? T.newRoute : T.measure, () => editRoute(routes.push([]) - 1)));
     return;
   }
   const parts = legs(open);
   panel.replaceChildren(
-    el('div', { class: 'top' }, el('span', { class: 'grow' }, `Route ${editing + 1}`), el('span', { class: 'far' }, metres(lengthOf(open)))),
-    el('p', {}, open.length < 2 ? 'Click the map to add points. Outposts, herds, spots and you snap into place.' : 'Drag a point or the line to change the route.'),
+    el('div', { class: 'top' }, el('span', { class: 'grow' }, T.route(editing + 1)), el('span', { class: 'far' }, metres(lengthOf(open)))),
+    el('p', {}, open.length < 2 ? T.routeHelp : T.routeDrag),
     ...open.map((p, i) => el('div', { class: 'point' }, el('b', {}, letter(i)), el('span', { class: 'grow dim' }, p.name ?? ''),
-      el('span', { class: 'far' }, i ? `${metres(parts[i - 1].length)} · ${degrees(parts[i - 1].bearing)}` : 'start'),
-      button('×', () => removePoint(i), { class: 'x', 'aria-label': `Remove point ${letter(i)}`, title: 'Remove' }))),
-    el('div', { class: 'buttons' }, button('Done', () => editRoute(null)), ...(open.length ? [button('Remove last', () => removePoint(open.length - 1))] : []), button('Delete', () => deleteRoute(editing))));
+      el('span', { class: 'far' }, i ? `${metres(parts[i - 1].length)} · ${degrees(parts[i - 1].bearing)}` : T.start),
+      button('×', () => removePoint(i), { class: 'x', 'aria-label': T.removePoint(letter(i)), title: T.remove }))),
+    el('div', { class: 'buttons' }, button(T.done, () => editRoute(null)), ...(open.length ? [button(T.removeLast, () => removePoint(open.length - 1))] : []), button(T.delete, () => deleteRoute(editing))));
 }
 
 function drawRoutes() {
@@ -640,7 +748,7 @@ function drawRoutes() {
       const [a, b] = [at[i], at[i + 1]];
       if (!near(a, b, 70)) labels.push({ x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, gap: 6, color: COLOR.route, text: metres(leg.length) });
     });
-    if (parts.length) labels.push({ x: at.at(-1)[0], y: at.at(-1)[1], gap: 13, color: COLOR.route, now: true, text: `${routes.length > 1 ? `Route ${n + 1}: ` : ''}${metres(lengthOf(route))}` });
+    if (parts.length) labels.push({ x: at.at(-1)[0], y: at.at(-1)[1], gap: 13, color: COLOR.route, now: true, text: routes.length > 1 ? T.routeTotal(n + 1, metres(lengthOf(route))) : metres(lengthOf(route)) });
     at.forEach(([x, y], i) => {
       g.beginPath(); g.arc(x, y, 9, 0, 7); g.fillStyle = COLOR.route; g.fill(); g.strokeStyle = EDGE; g.lineWidth = 2; g.stroke();
       g.fillStyle = EDGE; g.font = '700 11px "Segoe UI", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(letter(i), x, y + 0.5); g.textAlign = 'left';
@@ -657,9 +765,14 @@ async function get(url) {
   return body;
 }
 function status(text, error = false) { $('status').textContent = text; $('status').className = error ? 'error' : ''; }
+const said = e => T.server[e.message] ?? e.message;         // the server speaks English
+function showSummary() {
+  const all = data.species.flatMap(s => s.herds.flatMap(h => h.animals)), n = test => all.filter(test).length;
+  status([T.animals(all.length), T.diamonds(n(a => a.medal === 'diamond')), T.furs(n(a => a.fur)), T.saved(new Date(data.savedAt * 1000))].join(' · '));
+}
 
 async function load(id, keep = false) {
-  if (!keep) status('Reading the save…');
+  if (!keep) status(T.reading);
   try {
     const fresh = await get(`/api/reserve/${id}`);
     let freshImage = keep ? image : null;
@@ -668,29 +781,27 @@ async function load(id, keep = false) {
       await freshImage.decode().catch(() => { freshImage = null; });
     }
     if (Number($('reserve').value) !== id) return;        // another reserve was chosen meanwhile
-    const old = keep && selected ? { key: selected.species.key, route: selected.herd.zones } : null, species = $('species').value, oldFeed = keep ? data.feed : null;
+    const old = keep && selected ? { key: selected.species.key, route: selected.herd.zones } : null, oldFeed = keep ? data.feed : null;
     data = fresh; image = freshImage; selected = null;
-    if (!keep) { openArea = null; openSpot = null; showNext = false; }
-    $('species').replaceChildren(el('option', { value: '' }, 'All species'), ...data.species.map(s => el('option', { value: s.key }, s.name)));
-    if (data.species.some(s => s.key === species)) $('species').value = species;
+    if (!keep) { openSpot = null; showNext = false; }
+    if (!keep) chosen = new Set(recall(`species-${id}`) ?? []);
+    drawSpecies();
     if (old) selected = findHerd(old.key, old.route) ?? null;
-    const all = data.species.flatMap(s => s.herds.flatMap(h => h.animals)), n = test => all.filter(test).length;
-    status(`${count(all.length, 'animal', 'animals')} · ${count(n(a => a.medal === 'diamond'), 'diamond', 'diamonds')} · ${count(n(a => a.fur), 'rare fur', 'rare furs')} · saved ${new Date(data.savedAt * 1000).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`);
+    showSummary();
     if (!keep) { useGameClock(); fitMap(); loadRoutes(); }
     compute();
-    if (openArea !== null && openArea >= areas.length) openArea = null;
     update(); drawFeed(oldFeed);
-  } catch (e) { status(`This reserve could not be read: ${e.message}`, true); }
+  } catch (e) { status(T.unreadable(said(e)), true); }
 }
 
 // --- events ---------------------------------------------------------------
 
 function toggleNext() {
-  showNext = !showNext; openArea = null; openSpot = null;
+  showNext = !showNext; openSpot = null;
   compute(); update();
 }
 function filterChanged() {
-  openArea = null; openSpot = null; showNext = false;
+  openSpot = null; showNext = false;
   if (!data) return;
   compute();
   const isVisible = p => { const [x, y] = toScreen(p); return x > 0 && y > 0 && x < canvas.clientWidth && y < canvas.clientHeight; };
@@ -698,30 +809,35 @@ function filterChanged() {
   update();
 }
 $('reserve').addEventListener('change', () => load(Number($('reserve').value)));
-$('species').addEventListener('change', () => { selected = null; filterChanged(); });
-$('filter').addEventListener('change', filterChanged);
-$('hour').addEventListener('input', () => { setHour(hour()); hourChanged(); });
-$('game-clock').addEventListener('click', () => { useGameClock(); hourChanged(); });
-$('whole-map').addEventListener('click', () => { if (data) { selected = null; openArea = null; openSpot = null; fitMap(); update(); } });
-for (const id of ['l-places', 'l-markers', 'l-outposts', 'l-border', 'l-found']) $(id).addEventListener('change', draw);
-for (const name of TABS) $(`t-${name}`).addEventListener('click', () => {
-  tab = name;
-  for (const t of TABS) $(`t-${t}`).setAttribute('aria-selected', t === name);
-  $('list').scrollTop = 0;
-  if (data) { drawList(); draw(); }
+$('filter').addEventListener('change', () => { if (data) drawSpecies(); filterChanged(); });
+$('species').addEventListener('click', () => { if (data) openSpecies($('species-panel').hidden); });
+$('species-all').addEventListener('click', () => { chosen.clear(); speciesChanged(); drawSpecies(); openSpecies(false); });
+document.addEventListener('pointerdown', e => { if (!$('species-panel').contains(e.target) && e.target !== $('species')) openSpecies(false); });
+let waiting = false;                                        // the slider can move many times for one picture
+$('hour').addEventListener('input', () => {
+  setHour(hour());
+  if (!waiting) requestAnimationFrame(() => { waiting = false; hourChanged(); });
+  waiting = true;
 });
+$('game-clock').addEventListener('click', () => { useGameClock(); hourChanged(); });
+$('whole-map').addEventListener('click', () => { if (data) { selected = null; openSpot = null; fitMap(); update(); } });
+for (const id of ['l-places', 'l-markers', 'l-outposts', 'l-border', 'l-found']) $(id).addEventListener('change', draw);
+for (const name of TABS) $(`t-${name}`).addEventListener('click', () => { showTab(name); if (data) update(); });
 
 const guide = $('guide');
-$('open-guide').addEventListener('click', async () => {
+/** Opens the instructions or the field guide. Both have a page for each language. */
+async function openPage(name) {
   const page = guide.querySelector('.guide');
+  guide.setAttribute('aria-label', T.page[name]);
+  page.replaceChildren();
   guide.showModal();
-  if (page.childElementCount) return;
   try {
-    const res = await fetch('/guide.html');
+    const res = await fetch(`/${name}.${document.documentElement.lang}.html`);
     if (!res.ok) throw new Error();
     page.innerHTML = await res.text();
-  } catch { page.textContent = 'The guide could not be opened. Close the black window and start Diamond Tracker again.'; }
-});
+  } catch { page.textContent = T.noPage; }
+}
+for (const name of ['help', 'guide']) $(`open-${name}`).addEventListener('click', () => openPage(name));
 guide.addEventListener('click', e => {
   const link = e.target.closest('nav a');
   if (link) { e.preventDefault(); guide.querySelector(link.hash).scrollIntoView(); }
@@ -729,7 +845,7 @@ guide.addEventListener('click', e => {
 });
 
 let drag = null;
-const hitAt = (x, y) => hits.findLast(h => Math.hypot(h.x - x, h.y - y) <= h.r);
+const hitAt = (x, y) => hits.findLast(h => (h.path ? g.isPointInPath(h.path, x * devicePixelRatio, y * devicePixelRatio) : Math.hypot(h.x - x, h.y - y) <= h.r));
 canvas.addEventListener('pointerdown', e => {
   if (e.button === 2) return;                               // the right button removes a point of a route
   drag = { x: e.offsetX, y: e.offsetY, moved: false, ...partAt(e.offsetX, e.offsetY) }; canvas.setPointerCapture(e.pointerId);
@@ -743,11 +859,11 @@ canvas.addEventListener('pointermove', e => {
     if (drag.point !== undefined || drag.line !== undefined) { hint.hidden = true; dragRoute(e.offsetX, e.offsetY); return; }
     canvas.classList.add('dragging');
     view.x -= dx / view.scale; view.z -= dy / view.scale; drag.x = e.offsetX; drag.y = e.offsetY;
-    hint.hidden = true; draw(); return;
+    hint.hidden = true; drawSoon(); return;
   }
-  const hit = hitAt(e.offsetX, e.offsetY), measuring = editing !== null, text = measuring ? routeHint(e.offsetX, e.offsetY) : hit?.text;
-  if (measuring) { pointer = [e.offsetX, e.offsetY]; draw(); }
-  hint.hidden = !text; canvas.style.cursor = measuring ? (partAt(e.offsetX, e.offsetY) ? 'move' : '') : hit && (hit.entry || hit.spot || hit.area !== undefined) ? 'pointer' : '';
+  const hit = hitAt(e.offsetX, e.offsetY), measuring = editing !== null, text = measuring ? routeHint(e.offsetX, e.offsetY) : hit && textOf(hit);
+  if (measuring) { pointer = [e.offsetX, e.offsetY]; drawSoon(); }
+  hint.hidden = !text; canvas.style.cursor = measuring ? (partAt(e.offsetX, e.offsetY) ? 'move' : '') : hit && (hit.entry || hit.spot) ? 'pointer' : '';
   if (text) {
     hint.textContent = text;
     hint.style.left = Math.min(e.offsetX + 14, canvas.clientWidth - hint.offsetWidth - 6) + 'px';
@@ -762,7 +878,6 @@ canvas.addEventListener('pointerup', e => {
   const hit = hitAt(e.offsetX, e.offsetY);
   if (hit?.entry) select(hit.entry.species, hit.entry.herd);
   else if (hit?.spot) toggleSpot(hit.spot);
-  else if (hit?.area !== undefined) toggleArea(hit.area);
 });
 canvas.addEventListener('pointercancel', () => { drag = null; canvas.classList.remove('dragging'); });
 canvas.addEventListener('pointerleave', () => { $('hint').hidden = true; if (pointer) { pointer = null; draw(); } });
@@ -779,11 +894,11 @@ canvas.addEventListener('wheel', e => {
   view.scale = Math.max(0.03, Math.min(2, view.scale * Math.exp(-e.deltaY * 0.0015)));
   const after = toWorld(e.offsetX, e.offsetY);
   view.x += before.x - after.x; view.z += before.z - after.z;
-  draw();
+  drawSoon();
 }, { passive: false });
 document.addEventListener('keydown', e => {
   if (guide.open) return;
-  if (e.key === 'Escape') { if (editing !== null) editRoute(null); else if (selected) select(null); }
+  if (e.key === 'Escape') { if (!$('species-panel').hidden) { openSpecies(false); $('species').focus(); } else if (editing !== null) editRoute(null); else if (selected) select(null); }
   else if (e.key === 'Backspace' && editing !== null) removePoint(routes[editing].length - 1);
 });
 new ResizeObserver(draw).observe(canvas);
@@ -793,16 +908,31 @@ new ResizeObserver(() => document.documentElement.style.setProperty('--below', `
 setInterval(async () => {
   if (!data || document.hidden) return;
   try { const { id } = data; if (await get(`/api/stamp/${id}`) !== data.stamp && data.id === id) await load(id, true); }
-  catch { status('The connection was lost. Start Diamond Tracker again.', true); }
+  catch { status(T.lost, true); }
 }, 5000);
+
+/** Changes the language of everything on the page. The browser remembers it. */
+function setLanguage(code) {
+  T = TEXTS[code];
+  document.documentElement.lang = code;
+  for (const e of document.querySelectorAll('[data-t]')) e.textContent = T.page[e.dataset.t];
+  for (const e of document.querySelectorAll('[data-t-title]')) e.title = T.page[e.dataset.tTitle];
+  for (const e of document.querySelectorAll('[data-t-label]')) e.setAttribute('aria-label', T.page[e.dataset.tLabel]);
+  for (const o of $('filter').options) o.textContent = T.filters[o.value];
+  $('language').replaceChildren(...Object.entries(TEXTS).map(([c, t]) => el('button', { type: 'button', lang: c, title: t.name, 'aria-pressed': c === code, on: () => { remember('language', c); setLanguage(c); } }, c.toUpperCase())));
+  drawMode();
+  if (!data) { $('species').textContent = T.page.allSpecies; return; }
+  showSummary(); drawSpecies(); compute(); update(); drawFeed(); drawRouteList();
+}
+setLanguage(recall('language') in TEXTS ? recall('language') : 'en');
 
 try {
   const reserves = await get('/api/reserves');
-  if (!reserves.length) status('No saved reserves were found.', true);
+  if (!reserves.length) status(T.noReserves, true);
   else {
     $('reserve').replaceChildren(...reserves.map(r => el('option', { value: r.id }, r.name)));
     const wanted = new URLSearchParams(location.search).get('reserve');
     if (reserves.some(r => String(r.id) === wanted)) $('reserve').value = wanted;
     await load(Number($('reserve').value));
   }
-} catch (e) { status(e.message, true); }
+} catch (e) { status(said(e), true); }

@@ -18,6 +18,9 @@ const READ_ME = `Diamond Tracker for theHunter: Call of the Wild
    Windows may warn about a file from the internet. Choose "More info" and "Run anyway".
 3. Close the black window when you are done.
 
+Suomeksi: pura ensin koko zip (oikea hiiren nappi ja "Pura kaikki"), ja kaksoisklikkaa sitten start.bat.
+Kartta aukeaa selaimeen. Kielen voi vaihtaa kartan vasemmasta yläkulmasta: FI.
+
 Nothing needs to be installed. The tool only reads the game's files and your saves, and never changes them.
 It shows the animals of your own saves, so you need the game on this computer.
 If the game or the saves are not found, see "Settings" in README.md.

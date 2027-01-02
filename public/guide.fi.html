@@ -1,0 +1,370 @@
+<nav aria-label="Sisältö">
+  <a href="#g-start">Pikavinkit</a>
+  <a href="#g-notice">Miten eläimet huomaavat sinut</a>
+  <a href="#g-icons">Mitä kuvakkeet tarkoittavat</a>
+  <a href="#g-big">Isot eläimet</a>
+  <a href="#g-diamonds">Diamondit ja uudet eläimet</a>
+  <a href="#g-pressure">Metsästyspaine</a>
+  <a href="#g-herds">Laumat ja niiden päivä</a>
+  <a href="#g-late">Miksi lauma ei ole paikallaan</a>
+  <a href="#g-travel">Pikamatkustus ja nukkuminen</a>
+  <a href="#g-bullets">Luodit ja nuolet</a>
+  <a href="#g-multiplayer">Moninpeli</a>
+  <a href="#g-border">Raja</a>
+  <a href="#g-beyond">Rajan takana</a>
+  <a href="#g-made">Miten peli on tehty</a>
+  <a href="#g-sure">Kuinka varmaa tämä on?</a>
+</nav>
+<article>
+  <h1>Peliopas</h1>
+  <p class="dim">Pelin omista tiedostoista ja koodista löytyneitä asioita, joulukuu 2026. Päivitykset voivat muuttaa lukuja.</p>
+
+  <section id="g-start">
+    <h2>Pikavinkit</h2>
+    <ul>
+      <li><b>Lähesty</b> vastatuuleen, kyyryssä ja varjossa. Ryömi viimeiset 100 metriä.</li>
+      <li><b>Ammu samasta paikasta enintään kolme eläintä</b> ja vaihda sitten paikkaa. Neljäs tyhjentää sen.</li>
+      <li><b>Menetitkö hyvän eläimen?</b> Palaa samaan paikkaan samaan kellonaikaan.</li>
+      <li><b>Ammu iso eläin ennen kuin se on valppaana.</b> Sen jälkeen se pysähtyy vain muutamaksi sekunniksi kerrallaan.</li>
+      <li><b>Pikamatkusta</b> outpostille, joka on yli 200 metrin päässä paikasta, ja kävele loput.</li>
+      <li><b>Kerää saaliisi ennen kuin nukut.</b> Nukkuminen poistaa myös ruhot.</li>
+    </ul>
+  </section>
+
+  <section id="g-notice">
+    <h2>Miten eläimet huomaavat sinut</h2>
+    <p>Jokaisella eläimellä on uhkamittari. Näkö, kuulo ja haju täyttävät sitä joka sekunti, ja se laskee 0,1 sekunnissa, kun mikään ei täytä sitä.</p>
+    <table>
+      <thead><tr><th>Tila</th><th>Mittari</th><th>Mitä se tekee</th></tr></thead>
+      <tbody>
+        <tr><td>Calm (rauhallinen)</td><td>alle 0,2</td><td>syö, juo, lepää, kävelee</td></tr>
+        <tr><td>Attentive (tarkkaavainen)</td><td>0,2</td><td>huomasi jotain, mutta jatkaa puuhiaan</td></tr>
+        <tr><td>Alert (valpas)</td><td>0,5</td><td>kääntyy sinuun päin, voi varoittaa muita, siirtyy kauemmas</td></tr>
+        <tr><td>Alarmed (säikähtänyt)</td><td>1,3</td><td>siirtyy kauemmas nopeammin ja pidemmälle</td></tr>
+        <tr><td>Defensive (puolustautuva)</td><td>1,7</td><td>pakenee tai hyökkää, jos laji hyökkää</td></tr>
+        <tr><td>Nervous (hermostunut)</td><td>paon jälkeen</td><td>on rauhoittunut mutta levoton noin 10–15 minuuttia, sorsat 2–3</td></tr>
+      </tbody>
+    </table>
+    <h3>Kuinka kaukaa se näkee ja kuulee sinut</h3>
+    <p>Liikut aukealla päivällä, ja keskikokoinen eläin katsoo sinua kohti.</p>
+    <table>
+      <thead><tr><th>Laji</th><th>Seisten</th><th>Kyyryssä</th><th>Maaten</th></tr></thead>
+      <tbody>
+        <tr><td>Roe deer</td><td>144 m</td><td>92 m</td><td>48 m</td></tr>
+        <tr><td>Moose, wild boar</td><td>149 m</td><td>97 m</td><td>55 m</td></tr>
+        <tr><td>Red deer</td><td>162 m</td><td>110 m</td><td>67 m</td></tr>
+        <tr><td>Gray wolf</td><td>171 m</td><td>119 m</td><td>75 m</td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li><b>Takaa</b> se ei näe sinua lainkaan. Se näkee täysin 90° pään suunnasta kummallekin sivulle eikä mitään 135°:n jälkeen. Moose kuulee silti kävelysi 96 metristä, tai 46 metristä, jos olet kyyryssä. Ryömimistä se ei kuule.</li>
+      <li><b>Vaikeampi nähdä:</b> yö (×0,75), varjo (jopa ×0,5), kasvit ja useimmat piilokojut (×0,2–0,4).</li>
+      <li><b>Haju</b> kulkee vain myötätuuleen: 150 m heikossa ja 300 m kovassa tuulessa, jos seisot. Vesilinnut eivät haista mitään.</li>
+      <li><b>Ääni:</b> lehdet ×1,3, irtokivet ja risut ×1,2, pensaiden läpi kulkeminen ×1,2–2. Kova tuuli peittää kyyryaskeleet paljaalla maalla.</li>
+      <li><b>Lauma:</b> säikähdys leviää saman lajin eläimiin 32 metrin sisällä. Jänikset eivät varoita muita.</li>
+      <li><b>Tarkimmat:</b> susien, kettujen ja kissaeläinten silmät, susien ja isojen kissojen korvat, karhujen ja tapiirien nenä. Jänikset näkevät huonoiten.</li>
+    </ul>
+    <h3>Mitä hermostunut eläin tekee</h3>
+    <ul>
+      <li><b>Se kävelee ja pysähtyy vuorotellen.</b> Iso uros pysähtyy vain 2–5 sekunniksi kerrallaan, pieni 5–10:ksi. Ole valmis ampumaan jo ennen kuin se pysähtyy.</li>
+      <li><b>Yksi hermostunut eläin pidättelee koko laumaa.</b> Lauma jättää aikataulunsa ja pysyy lähellä paikkaa, jossa se rauhoittui. Älä etsi sitä vielä sen need zonelta.</li>
+      <li><b>Se ei näytä huomaavan sinua helpommin</b> kuin rauhallinen. Muut eläimet huomaavat sen 20 % helpommin.</li>
+    </ul>
+    <h3>Kuinka kauas laukaus säikäyttää</h3>
+    <table>
+      <thead><tr><th>Ase</th><th>Alert</th><th>Alarmed</th><th>Pakenee</th></tr></thead>
+      <tbody>
+        <tr><td>Kivääri, haulikko</td><td>272 m</td><td>227 m</td><td>204 m</td></tr>
+        <tr><td>.22</td><td>168 m</td><td>118 m</td><td>92 m</td></tr>
+        <tr><td>Varsijousi</td><td>152 m</td><td>76 m</td><td>38 m</td></tr>
+        <tr><td>Taljajousi</td><td>78 m</td><td>42 m</td><td>24 m</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="g-icons">
+    <h2>Mitä kuvakkeet tarkoittavat</h2>
+    <p>Ne ovat pelin oikeassa alakulmassa. Ne kertovat vain sinusta eivätkä tiedä mitään lähellä olevista eläimistä.</p>
+    <h3>Silmä: kuinka näkyvä olet</h3>
+    <table>
+      <thead><tr><th>Kuvake</th><th>Taso</th><th>Milloin</th></tr></thead>
+      <tbody>
+        <tr><td><svg class="hud" viewBox="0 0 36 24" aria-hidden="true"><circle cx="18" cy="12" r="7.5"/></svg></td><td>74–100 %</td><td>kävelet tai juokset pystyssä</td></tr>
+        <tr><td><svg class="hud" viewBox="0 0 36 24" aria-hidden="true"><path d="M10 12q8-9 16 0q-8 9-16 0z"/></svg></td><td>56–73 %</td><td>seisot paikallasi tai kävelet kyyryssä</td></tr>
+        <tr><td><svg class="hud" viewBox="0 0 36 24" aria-hidden="true"><path d="M3 11h30v2h-7.6a7.5 7.5 0 0 1-14.8 0H3z"/></svg></td><td>37–55 %</td><td>olet kyyryssä paikallasi tai ryömit</td></tr>
+        <tr><td><svg class="hud" viewBox="0 0 36 24" aria-hidden="true"><path d="M3 11h30v2H3z"/></svg></td><td>1–36 %</td><td>makaat paikallasi, istut piilokojussa tai ympärilläsi on kasveja</td></tr>
+        <tr><td><svg class="hud" viewBox="0 0 36 24" aria-hidden="true"><path d="M13 11h10v2H13z" opacity=".35"/></svg></td><td>0 %</td><td>olet paikallasi matalana tiheiden kasvien sisällä</td></tr>
+      </tbody>
+    </table>
+    <p>Mitä tiheämmät kasvit ympärilläsi ovat, sitä enemmän silmä sulkeutuu, noin pykälän kerrallaan. Sumu, sade ja lumi sulkevat sitä vähän.</p>
+    <h3>Kaiutin: kuinka paljon ääntä pidät</h3>
+    <table>
+      <thead><tr><th>Kuvake</th><th>Taso</th><th>Milloin</th></tr></thead>
+      <tbody>
+        <tr><td><svg class="hud" viewBox="0 0 36 24" aria-hidden="true"><path d="M3 9.5h2.2v5h-2.2z"/><path d="M6.2 9.5l4.5-4.5v14l-4.5-4.5z"/><path d="M20.1 11.3h1.4v1.4h-1.4z" opacity=".5"/><path d="M25.1 11.3h1.4v1.4h-1.4z" opacity=".5"/><path d="M30.1 11.3h1.4v1.4h-1.4z" opacity=".5"/></svg></td><td>0–6 %</td><td>olet paikallasi</td></tr>
+        <tr><td><svg class="hud" viewBox="0 0 36 24" aria-hidden="true"><path d="M3 9.5h2.2v5h-2.2z"/><path d="M6.2 9.5l4.5-4.5v14l-4.5-4.5z"/><path d="M19.5 9h2.6v6h-2.6z"/><path d="M25.1 11.3h1.4v1.4h-1.4z" opacity=".5"/><path d="M30.1 11.3h1.4v1.4h-1.4z" opacity=".5"/></svg></td><td>7–12 %</td><td>ryömit hitaasti</td></tr>
+        <tr><td><svg class="hud" viewBox="0 0 36 24" aria-hidden="true"><path d="M3 9.5h2.2v5h-2.2z"/><path d="M6.2 9.5l4.5-4.5v14l-4.5-4.5z"/><path d="M19.5 9h2.6v6h-2.6z"/><path d="M24.5 7.8h2.6v8.5h-2.6z"/><path d="M30.1 11.3h1.4v1.4h-1.4z" opacity=".5"/></svg></td><td>13–25 %</td><td>kävelet kyyryssä tai ryömit nopeasti</td></tr>
+        <tr><td><svg class="hud" viewBox="0 0 36 24" aria-hidden="true"><path d="M3 9.5h2.2v5h-2.2z"/><path d="M6.2 9.5l4.5-4.5v14l-4.5-4.5z"/><path d="M19.5 9h2.6v6h-2.6z"/><path d="M24.5 7.8h2.6v8.5h-2.6z"/><path d="M29.5 6.5h2.6v11h-2.6z"/></svg></td><td>26–37 %</td><td>kävelet pystyssä rauhallisesti tai kyyryssä lehtien päällä</td></tr>
+        <tr><td><svg class="hud" viewBox="0 0 36 24" aria-hidden="true"><path d="M3 8.6h3v6.8h-3z"/><path d="M7 8.6l6.1-6.1v18.9l-6.1-6.1z"/><path d="M19.5 9h2.6v6h-2.6z"/><path d="M24.5 7.8h2.6v8.5h-2.6z"/><path d="M29.5 6.5h2.6v11h-2.6z"/></svg></td><td>38–100 %</td><td>kävelet nopeasti, juokset tai tunkeudut pensaiden läpi. Laukaus täyttää sen.</td></tr>
+      </tbody>
+    </table>
+    <p>Tuuli ja sade voivat peittää äänesi, mutta kaiutin ei näytä sitä.</p>
+    <h3>Muut</h3>
+    <table>
+      <thead><tr><th>Kuvake</th><th>Nimi</th><th>Mitä se kertoo</th></tr></thead>
+      <tbody>
+        <tr><td><svg class="hud" viewBox="0 0 36 24" aria-hidden="true"><circle cx="18" cy="12" r="10.5" fill="none" stroke="currentColor"/><path d="M18 5.5l1.4 6.5h-2.8z"/><path class="wind" d="M18 12l9.2 2.6-5 6z"/></svg></td><td>Vihreä kartio kompassissa</td><td>minne tuuli vie hajusi. Pidä eläimet sen ulkopuolella.</td></tr>
+        <tr><td><svg class="hud" viewBox="0 0 36 24" aria-hidden="true"><path d="M16.5 2h3v3h-3zM14 9q0-3 4-3t4 3v2h-8z" opacity=".4"/><path d="M14 12h8v8.5q0 1.5-1.5 1.5h-5q-1.5 0-1.5-1.5z"/></svg></td><td>Pullo</td><td>scent eliminator on käytössä. Se peittää hajusi, kunnes pullo on tyhjä.</td></tr>
+        <tr><td><svg class="hud" viewBox="0 0 36 24" aria-hidden="true"><path d="M18 21.5L9.3 12.6a5.2 5.2 0 0 1 7.4-7.3L18 6.6l1.3-1.3a5.2 5.2 0 0 1 7.4 7.3z"/></svg></td><td>Sydän</td><td>lyö nopeammin, kun liikut. Kun syke on korkea, tähtäin huojuu etkä voi pidättää hengitystä. Eläimet eivät huomaa sitä.</td></tr>
+      </tbody>
+    </table>
+    <h3>Näkeekö se sinut puun takana?</h3>
+    <p>Peli vetää yhden viivan eläimen päästä sinun päähäsi.</p>
+    <ul>
+      <li><b>Jokin kiinteä</b> viivalla piilottaa sinut kokonaan, vaikka silmäkuvake olisi täysin auki. Kivet, rakennukset, mäet ja puunrunkojen alaosat tekevät niin.</li>
+      <li><b>Piilota pääsi.</b> Jos vain pääsi näkyy kiven yli, eläin näkee sinut yhtä hyvin kuin jos näkyisit kokonaan. Jos vain pääsi on piilossa, se ei näe sinua.</li>
+      <li><b>Voit nähdä sen ilman, että se näkee sinut</b>, kun sen pää on jonkin takana ja vain vartalo näkyy.</li>
+      <li><b>Pensaat ja lehdet</b> viivalla lasketaan yhteen. Kullakin on tiheys 1–5. Yhteensä 1 jättää näkyvyydestä 80 %, 2 jättää 60 %, 3 jättää 40 %, 4 jättää 20 % ja 5 ei mitään. Monta ohutta pensasta on yhtä hyvä kuin yksi tiheä.</li>
+      <li><b>Silmäkuvake</b> laskee vain ympärilläsi olevat kasvit. Se ei näytä, mitä sinun ja eläimen välissä on, eikä sitä, kuinka kaukana eläin on.</li>
+      <li><b>Ääni ja haju</b> kulkevat kaiken tämän läpi.</li>
+    </ul>
+  </section>
+
+  <section id="g-big">
+    <h2>Isot eläimet ovat oikeasti varovaisempia</h2>
+    <p>Peli jakaa lajin eläimet pisteiden mukaan pieniin, keskikokoisiin ja isoihin. Ison uroksen pisteet ovat asteikon ylimmässä kolmanneksessa. Diamondit kuuluvat aina tähän ryhmään.</p>
+    <table>
+      <thead><tr><th>Uros</th><th>Pieni</th><th>Keskikokoinen</th><th>Iso</th></tr></thead>
+      <tbody>
+        <tr><td>Pysähtyy valppaana</td><td>5–10 s</td><td>3–6 s</td><td>2–4 s</td></tr>
+        <tr><td>Alkaa hermostuneena liikkua nopeammin</td><td>10 %</td><td>40 %</td><td>65 %</td></tr>
+        <tr><td>Vastaa kutsuun</td><td>100 %</td><td>80 %</td><td>50 %</td></tr>
+        <tr><td>Vastaa kutsuun, roe deer</td><td>60 %</td><td>35 %</td><td>10 %</td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li>Myös aistit paranevat koon mukana: isoimmat huomaavat sinut lähes kaksi kertaa niin voimakkaasti kuin pienimmät.</li>
+      <li>Iso uros, joka ei vastaa kutsuun, voi silti olla lähellä.</li>
+      <li>Koodissa ei ole merkkejä siitä, että ne piiloutuisivat muiden taakse.</li>
+    </ul>
+  </section>
+
+  <section id="g-diamonds">
+    <h2>Diamondit ja uudet eläimet</h2>
+    <p>Peli arpoo ensin <b>painon</b>. Paino antaa <b>pisteet</b>, joihin tulee pieni satunnainen muutos. Pisteet valitsevat <b>sarvet</b>, ja ne ratkaisevat mitalin. Jos sarvia ei ole, pisteet ratkaisevat sen. Diamond alkaa 90 prosentista asteikolla.</p>
+    <p>Useimmilla lajeilla noin <b>yksi uros 255:stä</b> on Diamond. Asteikko on sama molemmille sukupuolille, joten jotkin lajit ovat helpompia kuin toiset:</p>
+    <table>
+      <thead><tr><th>Laji</th><th>Diamondeja uroksista</th></tr></thead>
+      <tbody>
+        <tr><td>Western capercaillie</td><td>4,8 %</td></tr>
+        <tr><td>Blue wildebeest</td><td>2,3 %</td></tr>
+        <tr><td>Roe deer, blacktail deer, wild boar, feral pig</td><td>0,39 %</td></tr>
+        <tr><td>Gemsbok</td><td>0,09 %</td></tr>
+      </tbody>
+    </table>
+    <h3>Mitä level kertoo</h3>
+    <p><b>Level</b> on painon ja pisteiden keskimääräinen kohta lajin asteikoilla, kerrottuna lajin vaikeudella. Sama level voi siis olla yhden lajin jättiläinen ja toisen lajin pieni yksilö:</p>
+    <table>
+      <thead><tr><th>Laji, esimerkiksi</th><th>Korkein level</th></tr></thead>
+      <tbody>
+        <tr><td>Roe deer, whitetail deer, kalkkunat, sorsat, jänikset</td><td>3, very easy</td></tr>
+        <tr><td>Moose, fallow deer, mule deer, wild boar, biisonit</td><td>5, medium</td></tr>
+        <tr><td>Red deer, karhut, sudet, ketut, isot kissat, cape buffalo</td><td>9, legendary</td></tr>
+        <tr><td>Kaikkien lajien Great Onet</td><td>10, fabled</td></tr>
+      </tbody>
+    </table>
+    <p>Korkein level on hyvä merkki Diamondista, mutta ei lupaus. Lasketuissa tallennuksissa 129 Diamondista 123:lla oli lajinsa korkein level, ja 174 eläimestä, joilla oli korkein level, 123 oli Diamondeja.</p>
+    <h3>Mitä kaadon jälkeen tapahtuu</h3>
+    <ul>
+      <li>Eläinten määrä pysyy samana. Uusi on <b>samaa sukupuolta</b>, mutta sen paino, pisteet ja turkki arvotaan uudelleen, ja se tulee usein toiseen laumaan.</li>
+      <li>Peli kallistuu keskiarvoa vastaan. Jos elävät urokset ovat tavallista painavampia, uudet arvotaan kevyemmiksi, ja päinvastoin.</li>
+      <li>Siksi <b>isojen ampuminen tuo lisää uusia isoja</b>. Kuolintavalla ei ole väliä.</li>
+    </ul>
+    <table>
+      <thead><tr><th>300 saman lajin kaatoa, simuloitu</th><th>Uusia isoja</th></tr></thead>
+      <tbody>
+        <tr><td>Aina pienin</td><td>0,6</td></tr>
+        <tr><td>Mikä tahansa uros</td><td>1,3</td></tr>
+        <tr><td>Mikä tahansa keskiarvoa painavampi uros</td><td>4,8</td></tr>
+        <tr><td>Aina isoin</td><td>6,1</td></tr>
+      </tbody>
+    </table>
+    <h3>Great Onet</h3>
+    <p>Uudesta eläimestä voi tulla Great One, jos sen pisteet osuvat ylimpään 10 prosenttiin, 5 prosentin arpa osuu ja laumassa ja kartalla on sille tilaa. Se on tavallisessa kannassa karkeasti yksi 5 000 kaatoa kohti ja noin yksi 1 000:ta kohti, jos ammut aina isoimman. Laskuria kaadoistasi ei löytynyt.</p>
+  </section>
+
+  <section id="g-pressure">
+    <h2>Metsästyspaine</h2>
+    <p>Kartta on jaettu noin 32 metrin ruutuihin, joista kullakin on paine 0–255. Yli <b>150</b>:ssä ruokailu-, juonti- tai lepopaikka menetetään, ja lauma etsii uuden, yleensä 500 metrin sisältä.</p>
+    <table>
+      <thead><tr><th>Kaato</th><th>128 metrin sisällä</th><th>Koko kartta</th><th>Paikka menetetään</th></tr></thead>
+      <tbody>
+        <tr><td>Nisäkäs</td><td>+50</td><td>−5</td><td>4. kaadolla</td></tr>
+        <tr><td>Lintu</td><td>+25</td><td>−3</td><td>7. kaadolla</td></tr>
+        <tr><td>Nisäkäs jousella tai metsästysrakennelmasta</td><td>+13</td><td>−5</td><td>19. kaadolla</td></tr>
+        <tr><td>Nisäkäs jousella metsästysrakennelmasta</td><td>+3</td><td>−5</td><td>ei koskaan</td></tr>
+      </tbody>
+    </table>
+    <p>Paine laskee, kun metsästät muualla: neljän kaadon jälkeen kahdeksan kaatoa muissa paikoissa vapauttaa alueen taas. Paine ei vaikuta siihen, kuinka isoja uudet eläimet ovat.</p>
+  </section>
+
+  <section id="g-herds">
+    <h2>Laumat ja niiden päivä</h2>
+    <ul>
+      <li>Jokaisella laumalla on oma lista paikoista, ja se käy niissä samoihin aikoihin joka päivä. Kun yhden illan neljää tallennusta verrattiin, yksikään noin 1 000 laumasta ei vaihtanut kotialuettaan.</li>
+      <li>Kotialue on yleensä 1,1–1,4 km leveä, ja päivän kierros noin 4 km. Jäniksillä ne ovat pienempiä.</li>
+      <li>Laumat jakavat paikkoja. Hirschfeldenissä 44 prosentissa roe deerien paikoista käy useampi kuin yksi lauma.</li>
+      <li>Vain <b>alle noin 900 metrin</b> päässä sinusta olevat laumat ovat oikeina eläiminä olemassa. Yli noin 1 km:n päässä laumasta on vain merkintä, joten kukaan ei voi nähdä eläintä sitä kauempaa.</li>
+    </ul>
+  </section>
+
+  <section id="g-late">
+    <h2>Miksi lauma ei ole paikallaan</h2>
+    <p>Kartta näyttää, missä lauman <b>pitäisi</b> olla. Jos paikka on tyhjä, syy on todennäköisesti jokin näistä.</p>
+    <ul>
+      <li><b>Se on matkalla.</b> Lauma lähtee enintään puoli tuntia pelin aikaa sen jälkeen, kun aika alkaa, ja sitten se kävelee. Klikkaa laumaa, niin näet, milloin se on suunnilleen perillä. Kun tätä mitattiin, yksikään 40 laumasta ei ollut paikallaan ennen sitä aikaa, ja sen jälkeen noin yhdeksän kymmenestä oli.</li>
+      <li><b>Se on siellä, mutta piilossa.</b> Lepäävä eläin voi olla rinteen tai pensaan takana. Kierrä paikka rauhassa kävellen. Yksi roe deer oli 60 metrin päässä metsästäjästä, mutta 20 metriä alempana rinteessä.</li>
+      <li><b>Jokin säikäytti sen.</b> Yksi hermostunut eläin riittää siihen, että koko lauma jättää aikataulunsa. Se pysyy lähellä kohtaa, jossa se rauhoittui, ja syö tai juo siellä.</li>
+      <li><b>Nukuit.</b> Kaukana olevat laumat jatkavat siitä, missä ne olivat noin neljä tuntia ennen heräämistäsi. Ne kurovat eron kiinni, kun tulet alle noin 900 metrin päähän.</li>
+    </ul>
+    <h3>Säikähdyksen jälkeen</h3>
+    <ul>
+      <li>Eläin on hermostunut 10–15 minuuttia, mikä on noin 40–60 minuuttia pelin kellossa. Lauma odottaa viimeistäkin.</li>
+      <li>Sitten se menee <b>sen hetken</b> paikkaan, joten se voi jättää väliin paikan, jossa odotat.</li>
+      <li>Syy et ole aina sinä. Yhdellä metsästyskerralla mouflonlauma myöhästyi kahdesti, ja sen uhkien listalla olivat metsästäjä ja mitä luultavimmin viiden suden lauma.</li>
+      <li>Se ei ole yleistä: samalla kerralla 42 lähellä olleesta laumasta 3 oli säikähtänyt.</li>
+    </ul>
+    <p><b>Mitä tehdä:</b> odota hiljaa 10–15 minuuttia ja tarkkaile edellisen paikan suuntaa. Kartan katkoviiva näyttää sen. Kartta ei voi näyttää säikähdystä, koska peli ei tallenna sitä.</p>
+  </section>
+
+  <section id="g-travel">
+    <h2>Pikamatkustus ja nukkuminen</h2>
+    <table>
+      <thead><tr><th></th><th>Pikamatkustus</th><th>Nukkuminen</th></tr></thead>
+      <tbody>
+        <tr><td>Lähellä olevat eläimet</td><td>poistetaan, kun olet noin 1 km:n päässä</td><td>kaikki poistetaan heti</td></tr>
+        <tr><td>Uudet</td><td>luodaan sinne, missä laumojen pitäisi sillä hetkellä olla</td><td>ne jatkavat siitä, missä ne olivat noin neljä tuntia ennen heräämistäsi</td></tr>
+        <tr><td>Säikähdys</td><td>190 m outpostin ympärillä</td><td>250 m teltan ympärillä, outpostilla ei mitään</td></tr>
+        <tr><td>Diamondisi</td><td>pysyvät ennallaan</td><td>pysyvät ennallaan</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="g-bullets">
+    <h2>Luodit ja nuolet</h2>
+    <p>Tähdätyssä kiväärin laukauksessa <b>ei ole lainkaan satunnaisuutta</b>: sama tähtäys antaa saman osuman. Nopeus, painovoima, ilmanvastus ja tuuli lasketaan kaikki. Ohilaukaus johtuu huojunnasta, etäisyydestä tai liikkuvasta eläimestä. Poikkeus on .50-mustaruutikivääri, joka hajottaa vähän.</p>
+    <table>
+      <thead><tr><th>Ilman kohdistusta (zeroing)</th><th>Pudotus</th><th>Sivusiirtymä 5 m/s sivutuulessa</th></tr></thead>
+      <tbody>
+        <tr><td>.30-06, 100 m</td><td>11 cm</td><td>0,1 cm</td></tr>
+        <tr><td>.30-06, 300 m</td><td>82 cm</td><td>0,8 cm</td></tr>
+        <tr><td>.22 LR, 200 m</td><td>153 cm</td><td>1,7 cm</td></tr>
+        <tr><td>Taljajousi, 50 m</td><td>171 cm</td><td>noin 30 cm</td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li>Kiväärillä voit unohtaa tuulen, jousella et.</li>
+      <li>Lonkalta ammutut laukaukset ja haulit hajoavat: lonkalta ammuttu .30-06 jopa 87 cm 50 metrissä.</li>
+      <li>Ammus katoaa enimmäismatkallaan: useimmat kiväärit 1 000 m, isot käsiaseet 500 m, useimmat nuolet 250 m, haulit 110–200 m.</li>
+    </ul>
+    <h3>Mikä pysäyttää luodin</h3>
+    <p>Kaikki joko pysäyttää luodin tai nuolen kokonaan tai ei vaikuta siihen mitenkään. Mikään ei hidasta tai käännä sitä matkalla eläimeen.</p>
+    <table>
+      <thead><tr><th>Tiellä</th><th>Mitä tapahtuu</th></tr></thead>
+      <tbody>
+        <tr><td>Lehdet, neulaset, ruoho, kaislat, saniaiset</td><td>menee läpi</td></tr>
+        <tr><td>Risut ja useimmat oksat</td><td>menee läpi</td></tr>
+        <tr><td>Puunrunko lähellä maata</td><td>pysähtyy</td></tr>
+        <tr><td>Puunrunko ylempänä</td><td>menee läpi. Kiinteä osa päättyy yleensä 2–10 metrin korkeudella.</td></tr>
+        <tr><td>Pensas</td><td>menee lehtien läpi. Noin puolella isommista pensaista on ohut kiinteä varsi.</td></tr>
+        <tr><td>Kaatunut runko, kivi, rakennus, maa</td><td>pysähtyy</td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li>Joissain isoissa puissa myös paksu oksa tai toinen runko on kiinteä.</li>
+      <li><b>Tiheä pensas on hyvä ampumapaikka.</b> Se estää eläimen näkymän, mutta ei luotiasi.</li>
+    </ul>
+  </section>
+
+  <section id="g-multiplayer">
+    <h2>Moninpeli</h2>
+    <ul>
+      <li>Hostin tietokone pyörittää peliä, ja eläimet ovat <b>hostin</b>. Diamond, jonka vieras ampuu, katoaa luultavasti myös hostilta.</li>
+      <li>Vieras saa kopion. Vieraan omat eläimet odottavat koskemattomina ja palaavat pelin jälkeen.</li>
+      <li>Jos host lähtee, toisesta pelaajasta tulee host ja samat eläimet jatkavat.</li>
+      <li>Tämä kartta näyttää aina oman tallennuksesi, joten se ei sovi kaverin peliin.</li>
+    </ul>
+  </section>
+
+  <section id="g-border">
+    <h2>Raja</h2>
+    <p>Kartan viiva on oikea raja, jota peli käyttää. Se on piirretty käsin, ja joillain kartoilla se menee yli kilometrin neliön muotoisen kartta-alueen ulkopuolelle.</p>
+    <ul>
+      <li>Se ei ole seinä. Ylitys aloittaa noin 20 sekunnin laskurin, ja sitten sinut viedään takaisin.</li>
+      <li>Peli tarkistaa vain <b>ylityksen hetken</b>. Jos se jää huomaamatta esimerkiksi latauksen häiriön takia, mikään ei pysäytä sinua, ja voit kävellä kilometrejä.</li>
+      <li>Yukon Valleyssa luoteen rautatien pätkä, luultavasti tunneli, lasketaan ulkopuoleksi, vaikka se on viivan sisällä. Risti merkitsee sen keskikohdan kartalla.</li>
+    </ul>
+  </section>
+
+  <section id="g-beyond">
+    <h2>Rajan takana</h2>
+    <p>Kartat eivät ole yhtä isoa maailmaa vaan seitsemän, kukin noin 33 × 33 km. Saman maailman kartat ovat vierekkäin:</p>
+    <table>
+      <tbody>
+        <tr><td>1</td><td>Hirschfelden, Layton Lake, Medved-Taiga, Vurhonga Savanna</td></tr>
+        <tr><td>2</td><td>Parque Fernando, Yukon Valley</td></tr>
+        <tr><td>3</td><td>Cuatro Colinas, Silver Ridge Peaks, Te Awaroa</td></tr>
+        <tr><td>4</td><td>Rancho del Arroyo, Mississippi Acres, Tòrr nan Sithean</td></tr>
+        <tr><td>5</td><td>Revontuli Coast, New England Mountains, Emerald Coast, Salzwiesen Park</td></tr>
+        <tr><td>6</td><td>Sundarpatan, Askiy Ridge, Peru</td></tr>
+        <tr><td>7</td><td>Texas</td></tr>
+      </tbody>
+    </table>
+    <p>Siellä ei ole käytännössä lainkaan eläimiä: niiden paikat päättyvät rajaan ja niiden tarvitsemat polut pian sen jälkeen.</p>
+
+    <h3>Kehittäjien piilotetut galleriat</h3>
+    <p>Kauas joidenkin karttojen ulkopuolelle kehittäjät ovat asettaneet riviin torneja, mökkejä ja esineitä:</p>
+    <table>
+      <thead><tr><th>Kartta</th><th>Minkä ulkopuolella</th><th>Mitä siellä on</th></tr></thead>
+      <tbody>
+        <tr><td>Askiy Ridge</td><td>koilliskulma, 4,7 km</td><td>monen kartan näkötornit rivissä sekä mökkejä Suomesta, Mississippistä, Uudesta-Seelannista ja muualta</td></tr>
+        <tr><td>Tòrr nan Sithean</td><td>koilliskulma, 4,9 km</td><td>kaikki versiot samoista kivitaloista</td></tr>
+        <tr><td>Texas</td><td>luoteiskulma, 7 km</td><td>näkötorneja ja ruosteinen vesitorni</td></tr>
+        <tr><td>Hirschfelden</td><td>kaakkoiskulma, 2,9 km</td><td>linnanraunioita, kaivostorni, siltoja ja lentokoneen hylky</td></tr>
+      </tbody>
+    </table>
+
+    <h3>Missä kartat kohtaavat</h3>
+    <ul>
+      <li><b>Hirschfelden ja Layton Lake:</b> Laytonin puolella oleva vuori katkeaa saumaan. Tästä on helpoin kävellä yli: noin 9 km, jyrkimmillään 37°.</li>
+      <li><b>Vurhonga Savanna ja Layton Lake:</b> tasainen 700 metrin levyinen kaistale satojen metrien korkuisten seinämien välissä.</li>
+    </ul>
+    <p>Tuskin pystyisit kävelemään kartalta toiselle. Peli näyttää lataavan vain valitsemasi kartan, joten toisella puolella ei olisi eläimiä tai outposteja, eikä ehkä maatakaan jalkojen alla.</p>
+
+    <h3>Kopioidut vuoret</h3>
+    <p>Silver Ridge Peaksin rajan takana on ainakin kaksi vuorta kahteen kertaan. Kopiot on käännetty, joten niitä on vaikea huomata.</p>
+  </section>
+
+  <section id="g-made">
+    <h2>Miten peli on tehty</h2>
+    <p>Peli toimii Apexilla, Avalanche Studiosin omalla pelimoottorilla. Työkaluista on jäänyt jälkiä tiedostoihin:</p>
+    <table>
+      <thead><tr><th>Työkalu</th><th>Mihin sitä käytettiin</th><th>Miten se toimii</th></tr></thead>
+      <tbody>
+        <tr><td>Autodesk Maya</td><td>rakennukset ja esineet</td><td>Artisti muotoilee kolmioista verkon ja kietoo sen päälle kuvia. Tiedostoissa on yhä alkuperäisten nimiä, kuten <code>lookout_tower_alaska_01.ma</code>.</td></tr>
+        <tr><td>Havok</td><td>törmäykset, fysiikka, eläinten reitit</td><td>Esineillä on yksinkertaisempi näkymätön muoto törmäyksiä varten. Maassa on verkko alueista, joilla eläin voi kävellä.</td></tr>
+        <tr><td>FMOD</td><td>ääni</td><td>Peli kertoo vain, mitä tapahtui. FMOD valitsee äänitteen ja asettaa sen voimakkuuden ja suunnan.</td></tr>
+        <tr><td>Scaleform</td><td>valikot ja HUD</td><td>Valikot ovat Flash-animaatioita, jotka peli piirtää 3D-kuvan päälle.</td></tr>
+        <tr><td>Visuaalinen ohjelmointi</td><td>ovet, laukaisimet</td><td>Viivoilla yhdistettyjä laatikoita kirjoitetun koodin sijaan: "kun pelaaja tulee tälle alueelle, tee tuo".</td></tr>
+        <tr><td>JustEdit</td><td>luultavasti maailman kokoaminen</td><td>Nimi on ohjelmassa. Se on todennäköisesti studion oma maailmaeditori, mutta mikään lähde ei vahvista sitä.</td></tr>
+      </tbody>
+    </table>
+    <p>Valmiit tiedostot on käännetty ja pakattu nopeutta varten, ei lukittu. Nimien tilalla on nimestä laskettu luku, joten tiedosto on helppo löytää vain, jos tietää sen nimen. Tämä työkalu lukee samoja tiedostoja.</p>
+  </section>
+
+  <section id="g-sure">
+    <h2>Kuinka varmaa tämä on?</h2>
+    <p>Luvut ovat pelin tiedostoista ja koodista tai laskettu sen kaavoilla. Juuri mitään ei ole kokeiltu itse pelissä, eikä taitojen ja varusteiden vaikutusta tutkittu. Kun tekstissä lukee "luultavasti" tai "näyttää", se on päätelmä eikä tiedostoista luettu fakta.</p>
+    <p class="dim">Tämä on fanin tekemä epävirallinen työkalu. Parts of the materials used are property of Fatalist Development or its affiliates. All rights reserved. This material is not approved or endorsed by Fatalist Development AB or any of its affiliates.</p>
+  </section>
+</article>

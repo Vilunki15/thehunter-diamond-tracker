@@ -1,0 +1,133 @@
+// Every text of the page in each language. The names of the game stay in English: medals, Great Ones, species, furs, levels and places.
+
+const formats = new Map();   // making a number format is slow, so each one is made only once
+function decimal(n, d, locale) {
+  const key = `${locale} ${d}`;
+  if (!formats.has(key)) formats.set(key, new Intl.NumberFormat(locale, { minimumFractionDigits: d, maximumFractionDigits: d }));
+  return formats.get(key).format(n);
+}
+const plain = (n, locale) => decimal(n, 0, locale);
+const two = n => String(n).padStart(2, '0');
+const MEDALS = { 'great one': 'Great One', diamond: 'Diamond', gold: 'Gold', silver: 'Silver', bronze: 'Bronze' };
+const LEVELS = ['trivial', 'minor', 'very easy', 'easy', 'medium', 'hard', 'very hard', 'mythical', 'legendary', 'fabled'];   // the game's names for 1–10
+
+const enCount = (one, many) => n => `${plain(n, 'en-GB')} ${n === 1 ? one : many}`;
+const en = {
+  name: 'English', medals: MEDALS, levels: LEVELS,
+  int: n => plain(n, 'en-GB'), num: (n, d = 1) => decimal(n, d, 'en-GB'), percent: n => `${n}%`,
+  page: {
+    reserve: 'Reserve', language: 'Language', help: 'How to use', guide: 'Field guide', close: 'Close', clock: 'Clock', gameTime: 'Game time', gameTimeHelp: 'Use the time of day in your save',
+    which: 'Which animals to look for', allSpecies: 'All species', speciesHelp: 'The number tells how many animals of your choice each species has.',
+    animals: 'Animals', spots: 'Where to go', herds: 'Herds', mode: 'What the map shows',
+    map: 'Map', routes: 'Routes', herd: 'Selected herd', wholeMap: 'Whole map', showHotspots: 'Hotspots', showHerds: 'Herds at this time', showOutposts: 'Outposts',
+    showBorder: 'Border', borderHelp: 'The real border. Outside it you have about 20 seconds to come back.', showFound: 'Zones you have found',
+    keyGreat: 'Great One', keyDiamond: 'Diamond', keyFur: 'Rare fur', keyOther: 'Other', keyOutpost: 'Outpost', keyClosed: 'Not visited yet', keyYou: 'You', feed: 'Live feed',
+  },
+  filters: { diamond: 'Diamonds only', fur: 'Rare furs only', gold: 'Gold or better', silver: 'Silver or better', any: 'Any animal' },
+  needs: { eat: 'Feeding', drink: 'Drinking', rest: 'Resting' }, noNeed: 'Unknown need',
+  directions: ['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'],
+  regions: ['North', 'Northeast', 'East', 'Southeast', 'South', 'Southwest', 'West', 'Northwest'], middle: 'Middle of the map',
+  speciesCount: n => `${n} species`,
+  animals: enCount('animal', 'animals'), herdCount: enCount('herd', 'herds'), loners: enCount('loner', 'loners'), others: enCount('other', 'others'),
+  greats: enCount('Great One', 'Great Ones'), diamonds: enCount('Diamond', 'Diamonds'), furs: enCount('rare fur', 'rare furs'),
+  good: { gold: n => `${plain(n, 'en-GB')} Gold`, silver: n => `${plain(n, 'en-GB')} Silver or Gold` },
+  loner: 'Loner', herdOf: n => `Herd of ${n}`, male: 'male', female: 'female',
+  allDay: 'all day', arrives: times => `arrives about ${times}`,
+  level: n => `level ${n}`, score: n => `score ${n}`, odds: (fur, n) => `${fur} (1 in ${n})`, nonTypical: 'non-typical',
+  moreSpecies: (list, n) => `${list} and ${n} more species`, andMore: text => ` and ${text}`, best: text => `best ${text}`, inHerds: (what, herds) => `${what} in ${herds}`,
+  nothing: 'No such animals here. Try another choice or another species.',
+  only: { diamond: n => (n ? `only ${en.diamonds(n)}` : 'no Diamonds'), gold: n => (n ? `only ${en.animals(n)} of Gold or better` : 'no animals of Gold or better'), silver: n => (n ? `only ${en.animals(n)} of Silver or better` : 'no animals of Silver or better') },
+  onlyHere: (who, what) => `${who ? `${who}: ` : ''}${what} here now.`, nextBest: 'The next best:', hideNext: 'Hide the next best', showNext: n => `Show the next best (${n})`,
+  placeUnknown: 'place not known', noPlaces: 'The game does not tell where these animals live.',
+  modes: { now: t => `At ${t}`, plan: () => 'Day plan', day: () => 'Whole day' },
+  modeHelp: { now: 'The best places at the time of the clock', plan: 'The best place of each time of day', day: 'The whole area where the animals move during the day' },
+  spotsNow: (t, any) => `The best places at ${t}, ${any ? 'the ones with the most herds and animals' : 'the ones with the best animals'} first. The hours tell when they are there. Move the clock to see another time.`,
+  spotsPlan: 'The best place of each time of day, in the order of time. Each herd is in one place only. The herds start walking there when the hours begin, so allow them a moment.',
+  waterfowlOut: 'Ordinary waterfowl are not counted here, because their big flocks would hide everything else. Choose them from the species list to see them.',
+  stripPart: (hours, need, herds) => `${hours} ${need}, ${herds}`,
+  rangesHelp: share => `The areas where the animals move during the whole day, whatever the hour. The best one first. ${share < 85 ? `These are the busiest areas, with ${share}% of all the time of the animals.` : `They spend ${share}% of their time here.`}`,
+  dayDots: 'The dots are the places of the herds: green for feeding, blue for drinking and orange for resting.',
+  scaleHelp: 'The percentage tells how good the trophy is on the scale of its own species.',
+  diamondNeeds: (score, level) => `A Diamond needs a score of ${score}.${level ? ` The highest level is ${level}.` : ''}`, shown: (n, limit) => `${en.animals(n)}${n > limit ? `, the best ${limit} shown` : ''}, best first.`,
+  chooseSpecies: 'Choose one or more species above to see all of their herds.', herdsHelp: (herds, loners) => `${herds}, of which ${loners}. Best first.`,
+  bestOne: 'Best: ', heaviest: kg => `Heaviest: ${kg} kg`,
+  waterfowl: 'The game may create the waterfowl herds anew when the reserve loads.',
+  replaced: list => `Not shown: ${list}. A game update changed them after this save, so the game replaces these animals when you next play here.`, added: list => `New here after a game update: ${list}. Play here once to see the herds.`,
+  onMap: 'on the map', found: 'you have found this', also: 'also ', placesOfDay: 'Places through the day', animalsTitle: 'Animals',
+  changes: { harvested: 'Harvested', gone: 'Gone', new: 'New' }, changeHelp: { gone: 'No longer in the save, and not in your hunting log', new: 'New in the save' }, seeHerd: 'Click to see the herd',
+  noChanges: 'New, lost and harvested animals appear here when the game saves.',
+  when: (d, isToday) => d.toLocaleString('en-GB', { hour: '2-digit', minute: '2-digit', ...(isToday ? {} : { day: 'numeric', month: 'short' }) }),
+  saved: d => `saved ${d.toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`,
+  hotspot: (i, what, hours) => `Hotspot ${i}: ${what} ${hours}`, area: (i, where) => `Area ${i}: ${where}`, clickHotspot: 'Click to see the animals',
+  you: 'You', youHint: 'You (the last saved position)', notVisited: 'You have not visited this yet', foundZone: 'A zone you have found',
+  dragPoint: 'Drag to move, right-click to remove', startHere: 'Click to start here', total: m => `Total ${m}`,
+  route: i => `Route ${i}`, routeTotal: (i, m) => `Route ${i}: ${m}`, showRoute: 'Show and change', deleteRoute: i => `Delete route ${i}`, delete: 'Delete', newRoute: 'New route', measure: 'Measure a route',
+  routeHelp: 'Click the map to add points. Outposts, herds, hotspots and you snap into place.', routeDrag: 'Drag a point or the line to change the route.', start: 'start', removePoint: p => `Remove point ${p}`, remove: 'Remove', done: 'Done', removeLast: 'Remove last',
+  reading: 'Reading the save…', unreadable: why => `This reserve could not be read: ${why}`, noReserves: 'No saved reserves were found.', lost: 'The connection was lost. Start Diamond Tracker again.',
+  noPage: 'This page could not be opened. Close the black window and start Diamond Tracker again.',
+  server: {},
+};
+
+const fiCount = (one, many) => n => `${plain(n, 'fi-FI')} ${n === 1 ? one : many}`, fiTerm = term => n => `${plain(n, 'fi-FI')} × ${term}`;
+const fi = {
+  name: 'Suomi', medals: MEDALS, levels: LEVELS,
+  int: n => plain(n, 'fi-FI'), num: (n, d = 1) => decimal(n, d, 'fi-FI'), percent: n => `${n}\u00A0%`,
+  page: {
+    reserve: 'Kartta', language: 'Kieli', help: 'Käyttöohje', guide: 'Peliopas', close: 'Sulje', clock: 'Kello', gameTime: 'Pelin aika', gameTimeHelp: 'Käytä tallennuksesi kellonaikaa',
+    which: 'Mitä eläimiä etsitään', allSpecies: 'Kaikki lajit', speciesHelp: 'Luku kertoo, montako valitsemasi kaltaista eläintä lajilla on.',
+    animals: 'Eläimet', spots: 'Minne mennä', herds: 'Laumat', mode: 'Mitä kartta näyttää',
+    map: 'Kartta', routes: 'Reitit', herd: 'Valittu lauma', wholeMap: 'Koko kartta', showHotspots: 'Hotspotit', showHerds: 'Laumat tähän aikaan', showOutposts: 'Outpostit',
+    showBorder: 'Raja', borderHelp: 'Alueen oikea raja. Sen ulkopuolella sinulla on noin 20 sekuntia aikaa palata.', showFound: 'Löytämäsi need zonet',
+    keyGreat: 'Great One', keyDiamond: 'Diamond', keyFur: 'Harvinainen turkki', keyOther: 'Muu', keyOutpost: 'Outpost', keyClosed: 'Ei vielä käyty', keyYou: 'Sinä', feed: 'Live feed',
+  },
+  filters: { diamond: 'Vain Diamondit', fur: 'Harvinaiset turkit', gold: 'Gold tai parempi', silver: 'Silver tai parempi', any: 'Kaikki eläimet' },
+  needs: { eat: 'Ruokailu', drink: 'Juonti', rest: 'Lepo' }, noNeed: 'Tuntematon tarve',
+  directions: ['pohjoiseen', 'koilliseen', 'itään', 'kaakkoon', 'etelään', 'lounaaseen', 'länteen', 'luoteeseen'],
+  regions: ['Pohjoinen', 'Koillinen', 'Itä', 'Kaakko', 'Etelä', 'Lounas', 'Länsi', 'Luode'], middle: 'Kartan keskiosa',
+  speciesCount: n => `${n} lajia`,
+  animals: fiCount('eläin', 'eläintä'), herdCount: fiCount('lauma', 'laumaa'), loners: fiCount('yksinäinen eläin', 'yksinäistä eläintä'), others: fiCount('muu', 'muuta'),
+  greats: fiTerm('Great One'), diamonds: fiTerm('Diamond'), furs: fiCount('harvinainen turkki', 'harvinaista turkkia'),
+  good: { gold: fiTerm('Gold'), silver: fiTerm('Silver tai Gold') },
+  loner: 'Yksinäinen', herdOf: n => `${n} eläimen lauma`, male: 'uros', female: 'naaras',
+  allDay: 'koko päivän', arrives: times => `perillä noin ${times}`,
+  level: n => `level ${n}`, score: n => `pisteet ${n}`, odds: (fur, n) => `${fur} (1/${n})`, nonTypical: 'epätyypilliset sarvet',
+  moreSpecies: (list, n) => `${list} ja ${n} muuta lajia`, andMore: text => ` ja ${text}`, best: text => `paras ${text}`, inHerds: (what, herds) => `${what}, ${herds}`,
+  nothing: 'Täällä ei ole sellaisia eläimiä. Kokeile toista valintaa tai lajia.',
+  only: { diamond: n => (n ? `vain ${fi.diamonds(n)}` : 'ei yhtään Diamondia'), gold: n => (n ? `vain ${fi.animals(n)}, Gold tai parempi` : 'ei yhtään eläintä, joka olisi Gold tai parempi'), silver: n => (n ? `vain ${fi.animals(n)}, Silver tai parempi` : 'ei yhtään eläintä, joka olisi Silver tai parempi') },
+  onlyHere: (who, what) => `${who ? `${who}: ` : ''}täällä on nyt ${what}.`.replace('täällä on nyt ei yhtään', 'täällä ei ole nyt yhtään'), nextBest: 'Seuraavaksi parhaat:', hideNext: 'Piilota seuraavaksi parhaat', showNext: n => `Näytä seuraavaksi parhaat (${n})`,
+  placeUnknown: 'paikka ei tiedossa', noPlaces: 'Peli ei kerro, missä nämä eläimet elävät.',
+  modes: { now: t => `Klo ${t}`, plan: () => 'Päivän ohjelma', day: () => 'Koko päivä' },
+  modeHelp: { now: 'Parhaat paikat kellon näyttämään aikaan', plan: 'Kunkin vuorokaudenajan paras paikka', day: 'Koko alue, jolla eläimet liikkuvat päivän aikana' },
+  spotsNow: (t, any) => `Parhaat paikat klo ${t}, ensin ${any ? 'ne, joissa on eniten laumoja ja eläimiä' : 'ne, joissa on parhaat eläimet'}. Kellonajat kertovat, milloin eläimet ovat siellä. Siirrä kelloa, niin näet toisen ajan.`,
+  spotsPlan: 'Kunkin vuorokaudenajan paras paikka aikajärjestyksessä. Sama lauma on vain yhdessä paikassa. Laumat lähtevät kävelemään sinne vasta ajan alkaessa, joten anna niille hetki aikaa.',
+  waterfowlOut: 'Tavalliset vesilinnut eivät ole tässä mukana, koska niiden isot parvet peittäisivät kaiken muun. Valitse ne lajilistasta, jos haluat nähdä ne.',
+  stripPart: (hours, need, herds) => `${hours} ${need}, ${herds}`,
+  rangesHelp: share => `Alueet, joilla eläimet liikkuvat koko päivän aikana, kellonajasta riippumatta. Paras ensin. ${share < 85 ? `Nämä ovat vilkkaimmat alueet: eläinten ajasta ${share}\u00A0% kuluu täällä.` : `Eläimet viettävät täällä ${share}\u00A0% ajastaan.`}`,
+  dayDots: 'Pisteet ovat laumojen paikkoja: vihreällä ruokaillaan, sinisellä juodaan ja oranssilla levätään.',
+  scaleHelp: 'Prosentti kertoo, kuinka hyvä saalis on oman lajinsa asteikolla.',
+  diamondNeeds: (score, level) => `Diamondiin tarvitaan ${score} pistettä.${level ? ` Lajin korkein level on ${level}.` : ''}`, shown: (n, limit) => `${fi.animals(n)}${n > limit ? `, näkyvissä ${limit} parasta` : ''}, paras ensin.`,
+  chooseSpecies: 'Valitse ylhäältä yksi tai useampi laji, niin näet kaikki niiden laumat.', herdsHelp: (herds, loners) => `${herds}, joista ${loners}. Paras ensin.`,
+  bestOne: 'Paras: ', heaviest: kg => `Painavin: ${kg} kg`,
+  waterfowl: 'Peli voi luoda vesilintujen parvet uudelleen, kun kartta latautuu.',
+  replaced: list => `Ei näytetä: ${list}. Pelin päivitys muutti niitä tämän tallennuksen jälkeen, joten peli vaihtaa nämä eläimet, kun pelaat täällä seuraavan kerran.`, added: list => `Uutta täällä pelin päivityksen jälkeen: ${list}. Pelaa täällä kerran, niin näet laumat.`,
+  onMap: 'kartalla', found: 'olet löytänyt tämän', also: 'myös ', placesOfDay: 'Päivän paikat', animalsTitle: 'Eläimet',
+  changes: { harvested: 'Saalis', gone: 'Poissa', new: 'Uusi' }, changeHelp: { gone: 'Ei enää tallennuksessa eikä saalislokissasi', new: 'Uusi tallennuksessa' }, seeHerd: 'Klikkaa, niin näet lauman',
+  noChanges: 'Uudet, kadonneet ja saaliiksi saadut eläimet tulevat tähän, kun peli tallentaa.',
+  when: (d, isToday) => `${isToday ? '' : `${d.getDate()}.${d.getMonth() + 1}. klo `}${two(d.getHours())}:${two(d.getMinutes())}`,
+  saved: d => `tallennettu ${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()} klo ${two(d.getHours())}:${two(d.getMinutes())}`,
+  hotspot: (i, what, hours) => `Hotspot ${i}: ${what} ${hours}`, area: (i, where) => `Alue ${i}: ${where}`, clickHotspot: 'Klikkaa, niin näet eläimet',
+  you: 'Sinä', youHint: 'Sinä (viimeksi tallennettu paikka)', notVisited: 'Et ole vielä käynyt täällä', foundZone: 'Löytämäsi need zone',
+  dragPoint: 'Siirrä vetämällä, poista oikealla napilla', startHere: 'Aloita tästä klikkaamalla', total: m => `Yhteensä ${m}`,
+  route: i => `Reitti ${i}`, routeTotal: (i, m) => `Reitti ${i}: ${m}`, showRoute: 'Näytä ja muokkaa', deleteRoute: i => `Poista reitti ${i}`, delete: 'Poista', newRoute: 'Uusi reitti', measure: 'Mittaa reitti',
+  routeHelp: 'Lisää pisteitä klikkaamalla karttaa. Outpostit, laumat, hotspotit ja sinä kohdistuvat tarkasti.', routeDrag: 'Muuta reittiä vetämällä pistettä tai viivaa.', start: 'alku', removePoint: p => `Poista piste ${p}`, remove: 'Poista', done: 'Valmis', removeLast: 'Poista viimeinen',
+  reading: 'Luetaan tallennusta…', unreadable: why => `Tätä karttaa ei voitu lukea: ${why}`, noReserves: 'Tallennettuja karttoja ei löytynyt.', lost: 'Yhteys katkesi. Käynnistä Diamond Tracker uudelleen.',
+  noPage: 'Tätä sivua ei voitu avata. Sulje musta ikkuna ja käynnistä Diamond Tracker uudelleen.',
+  server: {   // what the server says in English
+    'The game was not found. Add "game_dir" to config.json. The README tells how.': 'Peliä ei löytynyt. Lisää "game_dir" tiedostoon config.json. Ohje on README-tiedostossa.',
+    'No saves were found. Add "saves_dir" to config.json. The README tells how.': 'Tallennuksia ei löytynyt. Lisää "saves_dir" tiedostoon config.json. Ohje on README-tiedostossa.',
+    'the game files do not have this reserve': 'pelin tiedostoissa ei ole tätä karttaa',
+    'Railway, probably a tunnel\nThe game counts this as outside the reserve': 'Rautatie, luultavasti tunneli\nPeli laskee tämän alueen ulkopuoleksi',
+  },
+};
+
+export const TEXTS = { en, fi };

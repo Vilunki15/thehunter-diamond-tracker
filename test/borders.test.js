@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
+import { TEXTS } from '../public/texts.js';
 import { border, corners, holes } from '../src/borders.js';
 import { reserve } from '../src/gamedata.js';
 import { mapBox } from '../src/mapimage.js';
@@ -26,10 +27,27 @@ test('a region is turned and then moved', () => {
   assert.deepEqual(corners([100, 7, 0, 0.5, 0, 7, 100, 0.5], quarterTurn), [{ x: 1000, z: 2100 }, { x: 900, z: 2000 }]);
 });
 
+const page = f => fs.readFileSync(path.join(ROOT, 'public', f), 'utf8');
+
 test('the contents of the guide lead to its sections', () => {
-  const read = f => fs.readFileSync(path.join(ROOT, 'public', f), 'utf8'), guide = read('guide.html');
-  const all = pattern => [...guide.matchAll(pattern)].map(m => m[1]);
-  assert.deepEqual(all(/<a href="#([\w-]+)">/g), all(/<section id="([\w-]+)">/g), 'the contents and the sections are the same');
+  for (const code of Object.keys(TEXTS)) {
+    const guide = page(`guide.${code}.html`), all = pattern => [...guide.matchAll(pattern)].map(m => m[1]);
+    assert.deepEqual(all(/<a href="#([\w-]+)">/g), all(/<section id="([\w-]+)">/g), code);
+  }
+});
+
+test('every language has the same texts and pages', () => {
+  const kinds = (texts, path = '') => Object.entries(texts).flatMap(([key, t]) => (path === '' && key === 'server' ? []
+    : t && typeof t === 'object' && !Array.isArray(t) ? kinds(t, `${path}${key}.`) : [`${path}${key} ${Array.isArray(t) ? t.length : typeof t} ${typeof t === 'function' ? t.length : ''}`])).sort();
+  const tags = f => [...page(f).matchAll(/<(\/?\w+)( id="[\w-]+")?/g)].map(m => m[0]);
+  for (const [code, texts] of Object.entries(TEXTS)) {
+    assert.deepEqual(kinds(texts), kinds(TEXTS.en), code);
+    for (const name of ['guide', 'help']) assert.deepEqual(tags(`${name}.${code}.html`), tags(`${name}.en.html`), `${name} ${code}`);
+  }
+  const used = [...page('index.html').matchAll(/data-t(?:-\w+)?="(\w+)"/g)].map(m => m[1]);
+  assert.ok(used.length > 30 && used.every(key => TEXTS.en.page[key]), 'the page has no text without a translation');
+  const code = page('app.js'), names = [...code.matchAll(/\bT\.(\w+)/g)].map(m => m[1]);
+  assert.ok(names.length > 80 && names.every(key => key in TEXTS.en), names.find(key => !(key in TEXTS.en)));
 });
 
 test('the game of the Epic Games launcher is found', t => {

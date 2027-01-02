@@ -1,9 +1,10 @@
-// Finds the areas and the spots worth visiting, and measures routes. Pure functions: the page and the tests both use them.
-// An entry is one herd that has wanted animals: { species, herd, animals, value, home }.
+// Finds the spots worth visiting and the areas where the herds move, and measures routes. Pure functions: the page and the tests both use them.
+// An entry is one herd that has wanted animals: { species, herd, animals, value }.
 
-export const AREA_RADIUS = 800;   // metres
+const CELL = 64, BLUR = 4, PAD = 16;   // for the areas: metres in a cell, and cells in the blur and around the map
 export const SPOT_RADIUS = 250;   // metres: a distance you can watch and shoot from one stand
 const MIN_STAY = 2;                 // hours: a herd has to walk in first, so a shorter visit is not worth a plan
+const LEAVING = 0.5;                // hours: a herd that leaves sooner than this does not make a spot any more
 const DAY = 24;
 const LEAVES_WITHIN = 0.5;          // hours: each herd has its own delay, which the game draws again every time it starts
 const WALK = 0.00054;               // hours of game time per metre: about 2 metres in a real second, stops included
@@ -51,35 +52,80 @@ function neighbours(points, radius) {
 const sum = (list, f) => list.reduce((s, x) => s + f(x), 0);
 const bestFirst = (a, b) => b.value - a.value || b.animals[0].pct - a.animals[0].pct;
 
-/** Greedy grouping by home: the best circle first, its herds out, then the next one. */
-export function findAreas(entries, limit = 10) {
-  const homes = entries.filter(e => e.home), near = neighbours(homes.map(e => e.home), AREA_RADIUS);
-  const free = homes.map(() => true), areas = [];
-  while (areas.length < limit) {
-    let best = null;
-    homes.forEach((_, i) => {
-      if (!free[i]) return;
-      const value = sum(near[i], k => (free[k] ? homes[k].value : 0));
-      if (!best || value > best.value) best = { i, value };
+/**
+ * The areas where the herds move during the whole day, whatever the hour. Every place of every herd counts by its hours and value.
+ * The places are blurred into a landscape, and the areas are what rises above the water: as low as possible, but so that
+ * they have about 90% of the whole and no more than a sixth of the map. box: the map's { x0, z0, x1 }.
+ * Returns { ranges, share }: the best first, each with its outline as rings of points, and the part of the whole that is inside them.
+ */
+export function findRanges(entries, zones, box, limit = 10) {
+  const side = Math.ceil((box.x1 - box.x0) / CELL) + 2 * PAD, toCell = v => Math.round(v / CELL) + PAD, cellOf = p => toCell(p.z - box.z0) * side + toCell(p.x - box.x0);
+  const isInside = p => [p.x - box.x0, p.z - box.z0].every(v => toCell(v) >= 0 && toCell(v) < side);
+  const places = entries.map(({ species: { schedule }, herd, value }) => herd.zones.flatMap((id, i) => {
+    const zone = zones[id];
+    return zone && isInside(zone) ? [{ cell: cellOf(zone), weight: value * ((schedule[i + 1]?.start ?? DAY) - schedule[i].start) / DAY }] : [];
+  }));
+  let land = new Float64Array(side * side);
+  for (const { cell, weight } of places.flat()) land[cell] += weight;
+  const reach = 3 * BLUR, bell = Array.from({ length: 2 * reach + 1 }, (_, k) => Math.exp(-((k - reach) ** 2) / (2 * BLUR ** 2)));
+  for (const step of [1, side]) {                            // sideways, and then up and down
+    const next = new Float64Array(land.length);
+    land.forEach((v, c) => {
+      if (!v) return;
+      const at = step === 1 ? c % side : Math.floor(c / side);
+      for (let k = Math.max(-reach, -at); k <= Math.min(reach, side - 1 - at); k++) next[c + k * step] += v * bell[k + reach];
     });
-    if (!best || (best.value < 2 && areas.length)) break;   // a single good animal does not make an area
-    const members = near[best.i].filter(k => free[k]);
-    for (const k of members) free[k] = false;
-    const group = members.map(k => homes[k]).sort(bestFirst);
-    areas.push({ value: best.value, group, x: sum(group, e => e.home.x) / group.length, z: sum(group, e => e.home.z) / group.length });
+    land = next;
   }
-  return areas;
+  const order = [...land.keys()].filter(c => land[c] > 0).sort((a, b) => land[b] - land[a]), all = sum(order, c => land[c]);
+  let water = Infinity, have = 0;
+  for (const c of order.slice(0, ((side - 2 * PAD) ** 2) / 6)) { if (have >= 0.9 * all) break; have += land[c]; water = land[c]; }
+
+  const owner = new Int32Array(land.length).fill(-1), islands = [];
+  for (const c of order) {                                   // from the highest cell down, so each island begins from its top
+    if (land[c] < water) break;
+    if (owner[c] >= 0) continue;
+    const cells = [c];
+    owner[c] = islands.length;
+    for (const at of cells) for (const n of [at - 1, at + 1, at - side, at + side]) if (land[n] >= water && owner[n] < 0) { owner[n] = owner[c]; cells.push(n); }
+    islands.push({ top: c, cells, value: 0, group: [] });
+  }
+  entries.forEach((entry, e) => {                            // a herd belongs to the area where it spends the most time
+    const hours = new Map();
+    for (const { cell, weight } of places[e]) if (owner[cell] >= 0) hours.set(owner[cell], (hours.get(owner[cell]) ?? 0) + weight);
+    for (const [i, weight] of hours) islands[i].value += weight;
+    if (hours.size) islands[[...hours].reduce((a, b) => (b[1] > a[1] ? b : a))[0]].group.push(entry);
+  });
+  const ranges = islands.filter(i => i.group.length).sort((a, b) => b.value - a.value).slice(0, limit).map(({ top, value, group }) => ({
+    value, group: group.sort(bestFirst), ...toWorld(top % side, Math.floor(top / side)), rings: outline(land, side, water, owner, owner[top]).map(ring => ring.map(([x, y]) => toWorld(x, y))),
+  }));
+  function toWorld(x, y) { return { x: box.x0 + (x - PAD) * CELL, z: box.z0 + (y - PAD) * CELL }; }
+  return { ranges, share: Math.min(1, sum(ranges, r => r.value) / (sum(places.flat(), p => p.weight) || 1)) };
 }
 
-/** Puts all other herds that live in the areas into them, and then adds the areas of the herds that are left. */
-export function extendAreas(areas, entries) {
-  const used = new Set(areas.flatMap(a => a.group.map(e => e.herd))), first = areas.map(a => {
-    const own = new Set(a.group.map(e => e.herd));
-    const group = entries.filter(e => own.has(e.herd) || (!used.has(e.herd) && e.home && Math.hypot(e.home.x - a.x, e.home.z - a.z) <= AREA_RADIUS)).sort(bestFirst);
-    for (const e of group) used.add(e.herd);
-    return { ...a, group, value: sum(group, e => e.value) };
-  });
-  return [...first, ...findAreas(entries.filter(e => !used.has(e.herd)))];
+/** The shoreline of one island: where the land crosses the water between neighbouring cells. Marching squares, the island on the right-hand side. */
+function outline(land, side, water, owner, island) {
+  const height = c => (owner[c] === island ? land[c] : Math.min(land[c], water * 0.999)), isLand = c => owner[c] === island;
+  const WAYS = [[], [[3, 2]], [[2, 1]], [[3, 1]], [[1, 0]], [[3, 2], [1, 0]], [[2, 0]], [[3, 0]], [[0, 3]], [[0, 2]], [[0, 3], [2, 1]], [[0, 1]], [[1, 3]], [[1, 2]], [[2, 3]], []];
+  const next = new Map();                                    // an edge between two cells → the edge where the line goes on
+  for (let y = 0; y < side - 1; y++) for (let x = 0; x < side - 1; x++) {
+    const c = y * side + x, edges = [2 * c, 2 * (c + 1) + 1, 2 * (c + side), 2 * c + 1];   // top, right, bottom, left
+    const kind = 8 * isLand(c) + 4 * isLand(c + 1) + 2 * isLand(c + side + 1) + isLand(c + side);
+    for (const [from, to] of WAYS[kind]) next.set(edges[from], edges[to]);
+  }
+  const rings = [];
+  for (const start of next.keys()) {
+    const ring = [];
+    for (let edge = start; next.has(edge);) {
+      const a = edge >> 1, down = edge % 2, b = a + (down ? side : 1), t = (water - height(a)) / (height(b) - height(a)), x = a % side, y = Math.floor(a / side);
+      ring.push(down ? [x, y + t] : [x + t, y]);
+      const to = next.get(edge);
+      next.delete(edge);
+      edge = to;
+    }
+    if (ring.length > 2) rings.push(ring);
+  }
+  return rings;
 }
 
 /** Prepares the search for spots. zones: zone id → { x, z }. */
@@ -140,12 +186,19 @@ export function spotFinder(entries, zones) {
   }
 
   /**
-   * The best spots, each herd in one spot only. hour: what is there at that hour; null: the best stays of the whole day.
+   * The best spots, each herd in one spot only. hour: what is there at that hour, or else the best stays of the period.
    * Equal spots: the longer stay first, then the one nearer to the player. skip: herds that have a spot already.
+   * The places of a spot are the ones where its herds are.
    */
-  function find({ hour = null, limit = 12, from = null, skip = new Set() } = {}) {
-    const spans = hour === null ? starts.map((_, s) => s) : [starts.findLastIndex(t => t <= hour)];
-    const counts = where.map((row, e) => row.map((stand, s) => stand >= 0 && (hour !== null || staysOn(e, s))));
+  return function find({ hour = null, period = [0, DAY], limit = 12, from = null, skip = new Set() } = {}) {
+    const isIn = s => Math.min(endOf(s), period[1]) - Math.max(starts[s], period[0]) >= Math.min(MIN_STAY, endOf(s) - starts[s]);
+    const spans = hour === null ? [...starts.keys()].filter(isIn) : [starts.findLastIndex(t => t <= hour)];
+    const leaves = (_, e) => {
+      const { schedule } = entries[e].species, end = schedule[slotAt(schedule, hour) + 1]?.start ?? (where[e][0] === where[e].at(-1) ? Infinity : DAY);
+      return end - hour < LEAVING;
+    };
+    const allLeave = hour !== null && entries.every(leaves);
+    const counts = where.map((row, e) => row.map((stand, s) => stand >= 0 && (hour === null ? staysOn(e, s) : allLeave || !leaves(null, e))));
     const weight = new Float64Array(stands.length * spanCount);
     const weigh = (e, sign) => where[e].forEach((stand, s) => { if (counts[e][s]) weight[stand * spanCount + s] += sign * entries[e].value; });
     const used = new Set(entries.flatMap((entry, e) => (skip.has(entry.herd) ? [e] : []))), spots = [];
@@ -163,31 +216,17 @@ export function spotFinder(entries, zones) {
       let best = null;
       for (const [stand, s] of ties) {
         const { id, x, z } = stands[stand], herds = visitorsNear(stand, s).filter(e => counts[e][s] && !used.has(e));
-        const spot = { ...stay(stand, s, herds), stand, herds, id, x, z, away: from ? Math.hypot(x - from.x, z - from.z) : 0 };
+        const spot = { ...stay(stand, s, herds), stand, span: s, herds, id, x, z, away: from ? Math.hypot(x - from.x, z - from.z) : 0 };
         if (!best || spot.hours > best.hours || (spot.hours === best.hours && spot.away < best.away)) best = spot;
       }
       for (const e of best.herds) { used.add(e); weigh(e, -1); }
-      const { id, x, z, start, end, stand, spans: hours } = best;
+      const { id, x, z, start, end, stand, span, spans: hours } = best;
       spots.push({
         id, x, z, start, end, value: top, needs: needs(best.herds, hours), day: day(stand),
         group: best.herds.map(e => entries[e]).sort(bestFirst),
+        places: [...new Set(best.herds.map(e => where[e][span]))].map(k => ({ x: stands[k].x, z: stands[k].z })),
       });
     }
     return spots;
-  }
-
-  /** Keeps these spots, adds the other herds that are there for the whole stay, and then finds spots for the herds that are left. */
-  function extend(spots, options) {
-    const used = new Set(spots.flatMap(s => s.group.map(e => e.herd)));
-    const first = spots.map(spot => {
-      const stand = index.get(spot.id), close = new Set(near[stand]), own = new Set(spot.group.map(e => e.herd)), { start, end } = spot;
-      const during = starts.map((_, s) => s).filter(s => (start < end ? starts[s] >= start && endOf(s) <= end : starts[s] >= start || endOf(s) <= end));
-      const group = entries.filter(({ herd }, e) => own.has(herd) || (!used.has(herd) && during.every(s => close.has(where[e][s])))).sort(bestFirst);
-      for (const e of group) used.add(e.herd);
-      return { ...spot, group, day: day(stand) };
-    });
-    return [...first, ...find({ ...options, skip: used })];
-  }
-
-  return Object.assign(find, { extend });
+  };
 }

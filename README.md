@@ -20,12 +20,12 @@ The server listens to your own computer only (`127.0.0.1`), so nobody else on th
 
 ## What you see
 
-- **Where to go:** the best spots and hours. Each spot has its animals within 250 metres.
-  - *Best of the whole day* plans ahead: it lists stays of at least two hours.
-  - *At 15:19* shows what is there at the time on the clock.
-  - The strip shows the whole day at that spot: the colour is the need, and a taller bar means more or better animals.
-- **Areas:** good herds that live within 800 metres of each other.
 - **Animals:** every animal of your choice, best first.
+- **Where to go:** the same places as the bright areas on the map. The buttons under the clock choose what they are:
+  - *At 15:19* shows the hotspots at the time on the clock. Each has its animals within 250 metres.
+  - *Whole day* shows the whole area where the animals move during the day, whatever the hour.
+  - *Day plan* plans ahead: the best place of each time of day, with stays of at least two hours. Each herd is in one place only.
+  - The strip shows the whole day at that spot: the colour is the need, and a taller bar means more or better animals.
 - **Herds:** every herd of the chosen species.
 - **Selected herd:** its places, hours, about when it arrives, distance from you, and the other herds that use the same places.
 - **Measure a route:** the button in the corner of the map. Click A, B and as many more points as you like, and see the length and the compass direction of every part and the total.
@@ -36,11 +36,13 @@ The background is the game's own map. The small houses are the outposts: a fille
 
 The light red line is the real border of the reserve, and everything outside it is darker. Cross it in the game, and you have about 20 seconds to come back.
 
-A marker shows where a herd is at the hour on the clock. A circle shows where it is best to wait for it, at the hours next to its number. A herd walks about a kilometre between its places during a day, so the two are often apart.
+A hotspot has the colour of what the animals do there: green for feeding, blue for drinking and orange for resting. The hours next to its number tell when they are there. A dot is a herd at the hour on the clock. When there are many herds, the ordinary ones are small until you zoom in.
 
-Choose a species, and what to look for: diamonds, rare furs, 80% or better, 70% or better, or any animal. The number after each choice tells how many there are.
+Choose what to look for: Diamonds, rare furs, Gold or better, Silver or better, or any animal. Then tick one or more species, or leave them all. The numbers tell how many animals there are. The browser remembers the species of each reserve.
 If there are fewer than five, the button *Show the next best* adds the ten next best animals to the list and the map.
-*Any animal* starts with the places of the best animals, and then adds the places with the most other animals.
+With *Any animal* the best hotspots are the ones with the most herds and animals. When all species are shown, ordinary waterfowl do not count, because their big flocks would hide everything else.
+
+The page is in English or Finnish: choose EN or FI in the corner. The names of the game, such as Gold and Great One, stay in English. *How to use* tells the same as this chapter in short.
 
 A Great One is worth 10 points, a diamond or a rare fur 5 and any other listed animal 1. The percentage is the animal's place on the medal scale of its species: diamond starts at 90%, gold at 60% and silver at 20%.
 
@@ -121,7 +123,8 @@ The game and the saves are found automatically from Steam and the Epic Games lau
 - `src/history.js` remembers the changes when the tool is closed.
 - `public/places.js` finds the areas and the spots, and measures routes.
 - `public/app.js` is the user interface.
-- `public/guide.html` is the field guide.
+- `public/texts.js` has the texts of the page in English and Finnish.
+- `public/help.*.html` are the instructions and `public/guide.*.html` the field guide, a file for each language.
 - `tools/package.js` makes the zip package.
 
 Tests: `npm test`

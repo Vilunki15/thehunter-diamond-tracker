@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import zlib from 'node:zlib';
-import { arrival, bearing, extendAreas, findAreas, legs, slotAt, SPOT_RADIUS, spotFinder } from '../public/places.js';
+import { arrival, bearing, findRanges, legs, slotAt, SPOT_RADIUS, spotFinder } from '../public/places.js';
 import { compare, harvests, keepHarvests, markHarvests } from '../src/feed.js';
 import { hash32, readSave, u32 } from '../src/formats.js';
 import { readHistory, writeHistory } from '../src/history.js';
@@ -100,7 +100,7 @@ describe('where to go', () => {
   };
   const deer = { schedule: [{ start: 0, need: 'rest' }, { start: 6, need: 'drink' }, { start: 10, need: 'eat' }, { start: 20, need: 'rest' }] };
   const boar = { schedule: [{ start: 0, need: 'eat' }, { start: 8, need: 'drink' }, { start: 12, need: 'rest' }] };
-  const entry = (species, route, value = 1) => ({ species, herd: { zones: route }, animals: [{ pct: 80 }], value, home: null });
+  const entry = (species, route, value = 1) => ({ species, herd: { zones: route }, animals: [{ pct: 80 }], value });
   const entries = [
     entry(deer, ['hill', 'pondA', 'meadow', 'hill']),
     entry(boar, ['den', 'pondB', 'den'], 5),
@@ -185,22 +185,33 @@ describe('where to go', () => {
     assert.equal(find({ hour: 22, from: { x: 0, z: 2900 } })[0].id, 'hill');
   });
 
-  test('more herds do not move the first spots', () => {
-    const best = [entry(deer, ['hill', 'pondA', 'meadow', 'hill'])], friend = entry(boar, ['pondA', 'den', 'hill'], 3);
-    const crowd = [1, 2, 3].map(() => entry(deer, ['den', 'den', 'pondB', 'den'], 9)), all = [...best, friend, ...crowd];
-    const spots = spotFinder(best, zones)(), more = spotFinder(all, zones).extend(spots, {});
-    assert.deepEqual([spots[0].id, spots[0].start, spots[0].end], ['hill', 20, 6]);
-    assert.deepEqual(more.map(s => [s.id, s.start, s.end, s.group.length]), [['hill', 20, 6, 1], ['den', 8, 10, 4]]);
-    const evening = spotFinder(all, zones).extend([{ ...spots[0], start: 20, end: 24 }], {});
-    assert.deepEqual(evening[0].group, [friend, best[0]], 'a herd that is there for the whole stay joins the spot');
+  test('a period has the best stays of its own hours', () => {
+    const find = spotFinder(entries, zones), best = period => find({ period, limit: 1 }).map(s => [s.id, s.start, s.end]);
+    assert.deepEqual(best([8, 12]), [['pondA', 8, 10]]);
+    assert.deepEqual(best([12, 16]), [['den', 12, 8]]);
+    assert.deepEqual(find({ period: [8, 12] })[0].places, [{ x: 0, z: 0 }, { x: 200, z: 0 }], 'where its herds are');
+    assert.deepEqual(find({ period: [8, 12], skip: new Set([entries[1].herd]) }).map(s => s.id), ['meadow']);
   });
 
-  test('areas gather the homes around the best herd', () => {
-    const at = (x, value) => ({ ...entry(deer, [], value), home: { x, z: 0 } });
-    const areas = findAreas([at(0, 1), at(700, 5), at(1400, 1), at(9000, 5), at(20000, 1)]);
-    assert.deepEqual(areas.map(a => [a.x, a.value, a.group.length]), [[700, 7, 3], [9000, 5, 1]]);
-    const more = extendAreas(findAreas([at(9000, 5)]), [at(9000, 6), at(9500, 2), at(0, 4), at(100, 4)]);
-    assert.deepEqual(more.map(a => [a.x, a.value, a.group.length]), [[9000, 8, 2], [50, 8, 2]], 'the first area stays in place and gets its other herds');
+  test('a herd that is about to leave does not make a spot, unless all are leaving', () => {
+    const find = spotFinder(entries.slice(0, 2), zones);
+    assert.deepEqual(find({ hour: 7.9 }).map(s => s.id), ['pondA'], 'the boar leaves at 8');
+    assert.deepEqual(find({ hour: 23.9 }).map(s => s.id), ['den', 'hill'], 'they stay in the same place over midnight');
+    assert.deepEqual(spotFinder([entries[0]], zones)({ hour: 9.9 }).map(s => s.id), ['pondA']);
+  });
+
+  test('the areas of the whole day hold the places of the herds inside their outlines', () => {
+    const box = { x0: -4096, z0: -4096, x1: 4096 }, at = (x, z) => ({ x, z }), day = [{ start: 0 }, { start: 8 }, { start: 16 }];
+    const zones = { a: at(-3000, -3000), b: at(-2700, -2900), c: at(-2500, -3200), d: at(2000, 1000), e: at(2200, 1300), lost: at(99999, 0) };
+    const herd = (route, value = 1) => ({ species: { schedule: day }, herd: { zones: route }, animals: [{ pct: 50 }], value });
+    const { ranges, share } = findRanges([herd(['d', 'e', 'd']), herd(['a', 'b', 'c']), herd(['b', 'c', 'a'], 2), herd(['lost', 'none', 'lost'])], zones, box);
+    assert.deepEqual(ranges.map(r => r.group.length), [2, 1], 'the best first, and the herds without a place are left out');
+    assert.ok(share > 0.95 && share <= 1);
+    const isIn = (rings, p) => rings.flatMap(ring => ring.map((a, i) => [a, ring[(i + 1) % ring.length]])).filter(([a, b]) => (a.z > p.z) !== (b.z > p.z) && p.x < a.x + (p.z - a.z) * (b.x - a.x) / (b.z - a.z)).length % 2 === 1;
+    assert.deepEqual(['a', 'b', 'c', 'd', 'e'].map(k => ranges.findIndex(r => isIn(r.rings, zones[k]))), [0, 0, 0, 1, 1]);
+    assert.ok(ranges.every(r => isIn(r.rings, r) && r.rings.every(ring => ring.every((p, i) => Math.hypot(p.x - ring.at(i - 1).x, p.z - ring.at(i - 1).z) < 2 * 64))), 'the lines go around without a gap');
+    assert.ok(!isIn(ranges[0].rings, at(-2000, -2000)) && !isIn(ranges[1].rings, at(0, 0)));
+    assert.deepEqual(findRanges([], zones, box), { ranges: [], share: 0 });
   });
 });
 
@@ -217,7 +228,7 @@ describe('server', () => {
   test('listens to this computer only', () => assert.equal(server.address().address, '127.0.0.1'));
 
   test('allowed and refused requests', async () => {
-    for (const url of ['/', '/app.js', '/places.js', '/style.css', '/guide.html']) assert.equal(await status(url), 200, url);
+    for (const url of ['/', '/app.js', '/places.js', '/style.css', '/texts.js', '/help.en.html', '/help.fi.html', '/guide.en.html', '/guide.fi.html']) assert.equal(await status(url), 200, url);
     assert.equal(await status('/', { host: 'evil.example' }), 403);
     assert.equal(await status('/', { host: 'localhost.evil.example' }), 403);
     assert.equal(await status('/../config.json'), 404);

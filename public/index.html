@@ -8,63 +8,73 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+<!-- The texts come from texts.js: data-t is the text, data-t-title the hint and data-t-label the name for screen readers. -->
 <aside>
   <header>
     <div class="title">
-      <select id="reserve" aria-label="Reserve"></select>
-      <button id="open-guide" type="button" aria-haspopup="dialog">Field guide</button>
+      <select id="reserve" data-t-label="reserve"></select>
+      <div id="language" role="group" data-t-label="language"></div>
+    </div>
+    <div class="row">
+      <button id="open-help" type="button" aria-haspopup="dialog" data-t="help"></button>
+      <button id="open-guide" type="button" aria-haspopup="dialog" data-t="guide"></button>
     </div>
     <p id="status" role="status"></p>
     <div class="clock">
-      <label for="hour">Clock <output id="hour-text"></output></label>
+      <label for="hour"><span data-t="clock"></span> <output id="hour-text"></output></label>
       <input id="hour" type="range" min="0" max="23.99" step="any">
-      <button id="game-clock" type="button" title="Use the time of day in your save">Game time</button>
+      <button id="game-clock" type="button" data-t="gameTime" data-t-title="gameTimeHelp"></button>
     </div>
+    <div id="mode" role="group" data-t-label="mode"></div>
     <div class="row">
-      <select id="species" aria-label="Species"></select>
-      <select id="filter" aria-label="Which animals to look for">
-        <option value="diamond" data-text="Diamonds only"></option>
-        <option value="fur" data-text="Rare furs only"></option>
-        <option value="80" data-text="80% or better" selected></option>
-        <option value="70" data-text="70% or better"></option>
-        <option value="0" data-text="Any animal"></option>
+      <select id="filter" data-t-label="which">
+        <option value="diamond"></option>
+        <option value="fur"></option>
+        <option value="gold" selected></option>
+        <option value="silver"></option>
+        <option value="any"></option>
       </select>
+      <button id="species" type="button" aria-expanded="false" aria-controls="species-panel"></button>
+      <div id="species-panel" hidden>
+        <button id="species-all" type="button" data-t="allSpecies"></button>
+        <p data-t="speciesHelp"></p>
+        <div id="species-list"></div>
+      </div>
     </div>
     <nav role="tablist">
-      <button role="tab" id="t-spots" aria-selected="true" aria-controls="list">Where to go</button>
-      <button role="tab" id="t-areas" aria-selected="false" aria-controls="list">Areas</button>
-      <button role="tab" id="t-animals" aria-selected="false" aria-controls="list">Animals</button>
-      <button role="tab" id="t-herds" aria-selected="false" aria-controls="list">Herds</button>
+      <button role="tab" id="t-animals" aria-selected="true" aria-controls="list" data-t="animals"></button>
+      <button role="tab" id="t-spots" aria-selected="false" aria-controls="list" data-t="spots"></button>
+      <button role="tab" id="t-herds" aria-selected="false" aria-controls="list" data-t="herds"></button>
     </nav>
   </header>
   <div id="list" role="tabpanel"></div>
 </aside>
 <main>
-  <canvas id="canvas" aria-label="Map"></canvas>
-  <section id="routes" aria-label="Routes"></section>
+  <canvas id="canvas" data-t-label="map"></canvas>
+  <section id="routes" data-t-label="routes"></section>
   <div id="hint" hidden></div>
-  <section id="herd" hidden aria-label="Selected herd"></section>
+  <section id="herd" hidden data-t-label="herd"></section>
   <div id="bottom">
   <div class="legend">
-    <button id="whole-map" type="button">Whole map</button>
-    <label><input type="checkbox" id="l-places" checked> Best places</label>
-    <label><input type="checkbox" id="l-markers" checked> Herds at this time</label>
-    <label><input type="checkbox" id="l-outposts" checked> Outposts</label>
-    <label title="The real border. Outside it you have about 20 seconds to come back."><input type="checkbox" id="l-border" checked> Border</label>
-    <label><input type="checkbox" id="l-found"> Zones you have found</label>
-    <span class="key"><i class="great"></i>Great One</span>
-    <span class="key"><i class="diamond"></i>Diamond</span>
-    <span class="key"><i class="fur"></i>Rare fur</span>
-    <span class="key"><i class="good"></i>Other</span>
-    <span class="key"><i class="outpost"></i>Outpost</span>
-    <span class="key"><i class="outpost closed"></i>Not visited yet</span>
-    <span class="key"><i class="you"></i>You</span>
+    <button id="whole-map" type="button" data-t="wholeMap"></button>
+    <label><input type="checkbox" id="l-places" checked> <span data-t="showHotspots"></span></label>
+    <label><input type="checkbox" id="l-markers" checked> <span data-t="showHerds"></span></label>
+    <label><input type="checkbox" id="l-outposts" checked> <span data-t="showOutposts"></span></label>
+    <label data-t-title="borderHelp"><input type="checkbox" id="l-border" checked> <span data-t="showBorder"></span></label>
+    <label><input type="checkbox" id="l-found"> <span data-t="showFound"></span></label>
+    <span class="key"><i class="great"></i><span data-t="keyGreat"></span></span>
+    <span class="key"><i class="diamond"></i><span data-t="keyDiamond"></span></span>
+    <span class="key"><i class="fur"></i><span data-t="keyFur"></span></span>
+    <span class="key"><i class="good"></i><span data-t="keyOther"></span></span>
+    <span class="key"><i class="outpost"></i><span data-t="keyOutpost"></span></span>
+    <span class="key"><i class="outpost closed"></i><span data-t="keyClosed"></span></span>
+    <span class="key"><i class="you"></i><span data-t="keyYou"></span></span>
   </div>
-  <details id="feed" open><summary>Live feed</summary><div id="feed-list" role="log"></div></details>
+  <details id="feed" open><summary data-t="feed"></summary><div id="feed-list" role="log"></div></details>
   </div>
 </main>
-<dialog id="guide" aria-label="Field guide">
-  <button class="close" type="button" aria-label="Close">×</button>
+<dialog id="guide">
+  <button class="close" type="button" data-t-label="close">×</button>
   <div class="guide"></div>
 </dialog>
 <script type="module" src="/app.js"></script>
